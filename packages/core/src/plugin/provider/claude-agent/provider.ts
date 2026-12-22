@@ -5,6 +5,7 @@ import type { Context } from "@opencode/plugin/effect/plugin"
 import { Effect, Option, Schema, Stream } from "effect"
 import { Model } from "../../../model.js"
 import { Provider } from "../../../provider.js"
+import { ClaudeAccount } from "./account.js"
 import type { ClaudeIO } from "./claude/io.js"
 import type { ClaudeProbe } from "./claude/probe.js"
 import { ClaudeQueryOptions } from "./claude/query-options.js"
@@ -28,7 +29,12 @@ const Catalog = Schema.Struct({
   models: Schema.Array(CatalogModel),
 })
 type Catalog = typeof Catalog.Type
-const CATALOG_KEY = "models"
+
+// One account's models
+export interface List {
+  readonly account: ClaudeAccount.Info
+  catalog: Catalog
+}
 
 // Mantle is Bedrock serving Anthropic's API, and opencode drops most of its `anthropic.…` IDs from Bedrock's list,
 // so it uses Anthropic's prices.
@@ -44,38 +50,53 @@ const PRICE_SOURCES: Partial<Record<NonNullable<AccountInfo["apiProvider"]>, Pro
 
 export const register = Effect.fn("ClaudeProvider.register")(function* (
   ctx: Context,
-  status: ClaudeStatus.Interface,
-  io: ClaudeIO.Interface,
+  lists: ReadonlyMap<string, List>,
 ) {
-  const saved = Schema.decodeUnknownOption(Catalog)(yield* ctx.storage.get(CATALOG_KEY))
-  const current = { catalog: Option.getOrElse(saved, (): Catalog => ({ models: [] })) }
-
   yield* ctx.provider.transform((editor) => {
-    const source = current.catalog.priceSource
-    // Subscriptions still use Anthropic’s family metadata, but never its API prices.
-    const catalog = editor.get(source ?? Provider.ID.anthropic)?.models
     editor.add({
       info: {
         id: ID,
-        name: "Claude Agent",
+        name: ClaudeAccount.TITLE,
         activation: "auto",
         package: Provider.aisdk(PACKAGE),
       },
-      models: current.catalog.models.map((model) => toModel(model, catalog, !!source)),
+      models: [...lists.values()].flatMap(({ account, catalog: list }) => {
+        // Another account connects the provider, but not the original login once that is removed.
+        if (account.id === ClaudeAccount.ORIGINAL && !account.credentialID && lists.size > 1) return []
+        // Subscriptions still use Anthropic’s family metadata, but never its API prices.
+        const catalog = editor.get(list.priceSource ?? Provider.ID.anthropic)?.models
+        return list.models.map((model) => toModel(account, model, catalog, !!list.priceSource))
+      }),
     })
   })
+})
+
+// Keeps one account's model list, for as long as the account exists
+export const track = Effect.fn("ClaudeProvider.track")(function* (
+  ctx: Context,
+  status: ClaudeStatus.Interface,
+  io: ClaudeIO.Interface,
+  account: ClaudeAccount.Info,
+  lists: Map<string, List>,
+) {
+  const saved = Schema.decodeUnknownOption(Catalog)(yield* ctx.storage.get(account.catalogKey))
+  const current: List = { account, catalog: Option.getOrElse(saved, (): Catalog => ({ models: [] })) }
+  yield* Effect.acquireRelease(
+    Effect.sync(() => lists.set(account.id, current)),
+    () => Effect.sync(() => lists.delete(account.id)),
+  )
 
   const checked = new Set<string>()
   yield* status.updates.pipe(
     Stream.runForEach((state) =>
       Effect.gen(function* () {
         // Another project folder may have saved IDs since this one loaded
-        const stored = Schema.decodeUnknownOption(Catalog)(yield* ctx.storage.get(CATALOG_KEY))
+        const stored = Schema.decodeUnknownOption(Catalog)(yield* ctx.storage.get(account.catalogKey))
         const previous = Option.getOrElse(stored, () => current.catalog)
         // A live switch only measures one window. Its process's startup list may already be stale.
         const next = { priceSource: previous.priceSource, models: previous.models }
         if (state.type === "ready") {
-          const baseURL = (yield* connection(ctx)).ANTHROPIC_BASE_URL ?? io.env().ANTHROPIC_BASE_URL
+          const baseURL = (yield* connection(ctx, account)).ANTHROPIC_BASE_URL ?? io.env().ANTHROPIC_BASE_URL
           next.priceSource = priceSource(state.probe.account, baseURL)
           next.models = fromClaude(state.probe.models, previous.models)
         }
@@ -98,7 +119,7 @@ export const register = Effect.fn("ClaudeProvider.register")(function* (
         }
         if (JSON.stringify(next) === JSON.stringify(current.catalog)) return
         current.catalog = next
-        yield* ctx.storage.set(CATALOG_KEY, current.catalog)
+        yield* ctx.storage.set(account.catalogKey, current.catalog)
         yield* ctx.provider.reload()
       }),
     ),
@@ -106,19 +127,21 @@ export const register = Effect.fn("ClaudeProvider.register")(function* (
   )
 
   // Without a saved list there is no model to pick, so the first message that would fill it can never be sent.
-  if (current.catalog.models.length === 0 && (yield* ctx.integration.connection.active(ID))) {
+  if (current.catalog.models.length === 0 && account.credentialID) {
     yield* status.refresh().pipe(Effect.forkScoped)
   }
 })
 
-export const connection = Effect.fn("ClaudeProvider.connection")(function* (ctx: Context) {
+export const connection = Effect.fn("ClaudeProvider.connection")(function* (ctx: Context, account: ClaudeAccount.Info) {
   const provider = yield* ctx.provider.get({ providerID: ID }).pipe(Effect.option)
   if (Option.isNone(provider)) return {}
   const info = provider.value.data
-  return ClaudeQueryOptions.connectionEnv({ settings: info.settings, headers: info.headers, body: info.body })
+  const settings = account.configDir ? { ...info.settings, configDir: account.configDir } : info.settings
+  return ClaudeQueryOptions.connectionEnv({ settings, headers: info.headers, body: info.body })
 })
 
-export const configDirs = Effect.fn("ClaudeProvider.configDirs")(function* (ctx: Context) {
+export const configDirs = Effect.fn("ClaudeProvider.configDirs")(function* (ctx: Context, account: ClaudeAccount.Info) {
+  if (account.configDir) return ClaudeQueryOptions.configDirs(account.configDir)
   const provider = yield* ctx.provider.get({ providerID: ID }).pipe(Effect.option)
   if (Option.isNone(provider)) return []
   return ClaudeQueryOptions.configDirs(provider.value.data.settings?.configDir)
@@ -181,11 +204,12 @@ function modelName(label: string) {
 }
 
 function toModel(
+  account: ClaudeAccount.Info,
   model: CatalogModel,
   catalog: ReadonlyMap<string, Model.Info> | undefined,
   billable: boolean,
 ): Model.Info {
-  const defaults = Model.Info.default(ID, Model.ID.make(model.id))
+  const defaults = Model.Info.default(ID, Model.ID.make(ClaudeAccount.modelID(account, model.id)))
   // The 1M context version's price tiers are on the base model
   const id = (model.resolvedModel ?? model.id).replace(/\[1m\]$/, "")
   // Mantle names models `anthropic.claude-…`, and Vertex lists current models as `claude-…@default`
@@ -195,12 +219,17 @@ function toModel(
   const family = FAMILY_ALIAS.exec(id.replace(/^.*\bclaude-(?:\d+-)*/, ""))?.[1] ?? FAMILY_ALIAS.exec(model.id)?.[1]
   return {
     ...defaults,
+    modelID: Model.ID.make(model.id),
+    ...(account.configDir && { settings: { configDir: account.configDir } }),
     name: modelName(model.name),
     // The SDK reports context windows before a prompt, but not output limits. 0 means unknown in OpenCode.
     limit: { context: model.contextWindow ?? 1_000_000, output: 0 },
     family: listed?.family ?? (family ? Model.Family.make(`claude-${family.toLowerCase()}`) : undefined),
     capabilities: { tools: true, input: ["text", "image", "pdf"], output: ["text"] },
-    ...(preferred && model.efforts.includes(preferred) && { experimental: { defaultVariant: preferred } }),
+    experimental: {
+      account: { id: account.id, label: account.label ?? ClaudeAccount.TITLE },
+      ...(preferred && model.efforts.includes(preferred) && { defaultVariant: preferred }),
+    },
     variants: model.efforts.map((effort) => ({ id: Model.VariantID.make(effort), settings: { effort } })),
     cost: billable ? (listed?.cost ?? []) : [],
     // opencode keeps a deprecated model out of its pickers and still runs chats on it

@@ -93,7 +93,8 @@ export interface Interface extends State.Transformable<Editor> {
   /** Enabled models of the given types, chat when none are given. Only chat models are offered for sessions. */
   readonly available: (types?: readonly Model.Type[]) => Effect.Effect<readonly Info[]>
   readonly default: () => Effect.Effect<Info | undefined>
-  readonly small: (providerID: Provider.ID) => Effect.Effect<Info | undefined>
+  /** The provider's small model. A model that belongs to an account names it, so its small model is on that account. */
+  readonly small: (providerID: Provider.ID, account?: string) => Effect.Effect<Info | undefined>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Model") {}
@@ -381,11 +382,12 @@ const layer = Layer.effect(
           value.available.find(supportsText)
         )
       }),
-      small: Effect.fn("Model.small")(function* (providerID) {
+      small: Effect.fn("Model.small")(function* (providerID, account) {
         const value = yield* read()
         const models = value.available.filter(
           (model) =>
             model.providerID === providerID &&
+            model.experimental?.account?.id === account &&
             model.status === "active" &&
             model.capabilities.input.some((item) => item.startsWith("text")) &&
             model.capabilities.output.some((item) => item.startsWith("text")),

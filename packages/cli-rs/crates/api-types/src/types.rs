@@ -5880,11 +5880,19 @@ pub struct ModelPromotion {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ModelAccount {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ModelInfoExperimental {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<ModelSpeed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promotion: Option<ModelPromotion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<ModelAccount>,
     #[serde(rename = "defaultVariant", default, skip_serializing_if = "Option::is_none")]
     pub default_variant: Option<String>,
 }
@@ -7192,6 +7200,14 @@ pub struct ConnectionStatus {
     pub url: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ConnectionCredentialInfoExperimental {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConnectionCredentialInfo {
     pub r#type: tag::Credential,
@@ -7201,7 +7217,7 @@ pub struct ConnectionCredentialInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<ConnectionStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub experimental: Option<ProviderInfoExperimental>,
+    pub experimental: Option<ConnectionCredentialInfoExperimental>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

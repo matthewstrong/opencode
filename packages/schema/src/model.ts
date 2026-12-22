@@ -165,6 +165,18 @@ export const Promotion = Schema.Struct({
   until: Schema.String,
 }).annotate({ identifier: "Model.Promotion" })
 
+/**
+ * Set on a model of a provider that can have several accounts signed in at once. Each account lists its own models, and
+ * a request runs on its model's account. Clients group and label the models by account.
+ */
+export interface Account extends Schema.Schema.Type<typeof Account> {}
+export const Account = Schema.Struct({
+  /** Stable while the account exists. */
+  id: Schema.String,
+  /** The name the user gave the account. */
+  label: Schema.String,
+}).annotate({ identifier: "Model.Account" })
+
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({
   id: ID,
@@ -184,6 +196,7 @@ export const Info = Schema.Struct({
   experimental: Schema.Struct({
     speed: Speed.pipe(optional),
     promotion: Promotion.pipe(optional),
+    account: Account.pipe(optional),
     /** The provider's default effort, when it names one of this model's variants. */
     defaultVariant: VariantID.pipe(optional),
   }).pipe(optional),

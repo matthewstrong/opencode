@@ -442,6 +442,9 @@ const layer = Layer.effect(
         id: item.id,
         label: item.label,
         method: item.value.type,
+        ...(item.value.type === "external" && typeof item.value.metadata?.account === "string"
+          ? { experimental: { account: item.value.metadata.account } }
+          : {}),
       })
       const connections: IntegrationConnection.Info[] = []
       for (const group of shared) {

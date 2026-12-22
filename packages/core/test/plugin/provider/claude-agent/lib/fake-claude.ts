@@ -7,6 +7,7 @@ import type {
   AccountInfo,
   Options,
   SDKControlInitializeResponse,
+  SDKMessage,
   SessionMessage,
   SpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk"
@@ -130,6 +131,31 @@ export function expectTurn(input?: {
     started: Promise.withResolvers<void>(),
     done: Promise.withResolvers<void>(),
   }
+}
+
+// A recorded failed turn, rewritten into the messages Claude Code sends when a subscription limit refuses it.
+export function expectLimit(resetsAt?: number): Input {
+  const turn = expectTurn({ recording: "api-error" })
+  const replies: SDKMessage[] = []
+  for (const message of turn.replies as SDKMessage[]) {
+    if (message.type === "assistant" && message.error) {
+      replies.push({
+        type: "rate_limit_event",
+        uuid: crypto.randomUUID(),
+        session_id: message.session_id,
+        rate_limit_info: { status: "rejected", rateLimitType: "seven_day", resetsAt },
+      })
+      replies.push({ ...message, error: "rate_limit" as const })
+      continue
+    }
+    if (message.type === "result" && message.subtype === "success") {
+      const result = "You've hit your weekly limit · resets Mon 12:00am"
+      replies.push({ ...message, is_error: true, result, api_error_status: 429 })
+      continue
+    }
+    replies.push(message)
+  }
+  return { ...turn, replies }
 }
 
 export function expectInterrupt(input?: {

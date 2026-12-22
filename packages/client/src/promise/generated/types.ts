@@ -260,6 +260,8 @@ export type ModelSpeed = { base: string; id: string; faster: boolean }
 
 export type ModelPromotion = { factor: number; until: string }
 
+export type ModelAccount = { id: string; label: string }
+
 export type MoneyUSDPerMillionTokens = number
 
 export type GenerateTextResponse = { data: { text: string } }
@@ -1073,7 +1075,7 @@ export type ConnectionCredentialInfo = {
   label: string
   method: "key" | "oauth" | "external"
   status?: ConnectionStatus
-  experimental?: { identity?: string }
+  experimental?: { identity?: string; account?: string }
 }
 
 export type ConnectionEnvInfo = { type: "env"; name: string; status?: ConnectionStatus }
@@ -2878,7 +2880,7 @@ export type ModelInfo = {
   body?: { [x: string]: any }
   capabilities: ModelCapabilities
   variants: Array<ModelVariant>
-  experimental?: { speed?: ModelSpeed; promotion?: ModelPromotion; defaultVariant?: string }
+  experimental?: { speed?: ModelSpeed; promotion?: ModelPromotion; account?: ModelAccount; defaultVariant?: string }
   time: { released: number }
   cost: Array<ModelCost>
   status: "alpha" | "beta" | "deprecated" | "active"
