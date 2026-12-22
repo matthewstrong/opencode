@@ -400,5 +400,9 @@
   "rune.sections.addTo": "Legg til i seksjon",
   "rune.sidebar.unsentDraft": "Ikke-sendt utkast",
   "rune.settings.appearance.row.screenReader.title": "Skjermleser",
-  "rune.settings.appearance.row.screenReader.description": "Kunngjør chatstatus og aktiver støtte for skjermleser, eller oppdag automatisk"
+  "rune.settings.appearance.row.screenReader.description": "Kunngjør chatstatus og aktiver støtte for skjermleser, eller oppdag automatisk",
+  "rune.claudeAccount.name.label": "Kontonavn",
+  "rune.claudeAccount.name.placeholder": "Jobb",
+  "rune.claudeAccount.name.description": "Gi denne Claude-kontoen et navn. Navnet vises ved siden av hver av modellene.",
+  "rune.claudeAccount.description": "Kjør denne kommandoen i en terminal og logg inn med denne kontoen. Innloggingen lagres separat, så de andre kontoene dine forblir innlogget."
 }

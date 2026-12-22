@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod claude_accounts;
 pub mod compact_comment;
 pub mod dialog;
 pub mod drum;

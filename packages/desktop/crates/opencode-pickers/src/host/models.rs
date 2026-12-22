@@ -3,13 +3,13 @@
 use crate::order::{collapse_aliases, dedup_aliases, newest_first, same_name};
 use crate::{FAVORITES, FREE, Item, Model, Pickers, RECENT, search, workspace};
 
-/// Groups `models` by provider id in the order each provider first appears.
+/// Groups `models` by provider and account in the order each first appears.
 fn group_by_provider<'a>(models: impl IntoIterator<Item = &'a Model>) -> Vec<(String, Vec<&'a Model>)> {
     let mut out: Vec<(String, Vec<&'a Model>)> = Vec::new();
     for m in models {
-        match out.iter_mut().find(|(p, _)| p.as_str() == m.provider()) {
+        match out.iter_mut().find(|(p, _)| p.as_str() == m.account_id()) {
             Some((_, list)) => list.push(m),
-            None => out.push((m.provider().to_owned(), vec![m])),
+            None => out.push((m.account_id().to_owned(), vec![m])),
         }
     }
     out
@@ -17,7 +17,7 @@ fn group_by_provider<'a>(models: impl IntoIterator<Item = &'a Model>) -> Vec<(St
 
 /// The model list, as Desktop's (`packages/app/src/providers/models/picker-sections.ts`
 /// `pickerSections`, `select-dialog.tsx`): with no search, Favorites then Recent lead it, each
-/// only when it has a model (with their provider after the name), and their models leave their
+/// only when the account in use has a model for it, and their models leave their
 /// provider's group, so none is listed twice. Console workspace providers list together at the
 /// first managed provider's position (even when a search hides the workspace root). Free models
 /// leave their provider for a group of their own, always last (both when browsing and searching).
@@ -30,10 +30,10 @@ fn group_by_provider<'a>(models: impl IntoIterator<Item = &'a Model>) -> Vec<(St
 /// With no search, each provider's shown models go newest first and the providers in Desktop's
 /// order (`select-dialog.tsx:85-98`, `:496`): its popular ones first, then the rest by name.
 pub(super) fn model_items(pk: &Pickers, current: &str) -> Vec<Item> {
-    // Rows are grouped by the provider's id; the header says its name as sent.
-    let item = |m: &Model, group: &str, heading: &str, note: bool| Item {
+    // Rows are grouped by the provider's id and account; the header says its name as sent.
+    let item = |m: &Model, group: &str, heading: &str| Item {
         key: m.key.to_string(), label: m.name.to_string(), group: group.to_owned(), heading: heading.to_owned(),
-        note: if note { m.group.to_string() } else { String::new() }, free: m.free(), latest: m.latest(),
+        note: m.group.to_string(), free: m.free(), latest: m.latest(),
         workspace: None,
     };
     let current = &pk.standard_key(current);
@@ -77,7 +77,9 @@ pub(super) fn model_items(pk: &Pickers, current: &str) -> Vec<Item> {
                 (seq, tier, score, m)
             })
             .collect();
-        kept.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)).then_with(|| newest_first(a.3, b.3)).then_with(|| a.0.cmp(&b.0)));
+        // Enter takes the first result: among equal matches, the account in use leads.
+        let away = |m: &Model| crate::presets::state::model_account_str(pk, m) != pk.folds.home();
+        kept.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| away(a.3).cmp(&away(b.3))).then_with(|| b.2.cmp(&a.2)).then_with(|| newest_first(a.3, b.3)).then_with(|| a.0.cmp(&b.0)));
         (Vec::new(), Vec::new(), group_by_provider(kept.into_iter().map(|(_, _, _, m)| m)))
     } else {
         let prefs = &pk.prefs;
@@ -86,10 +88,13 @@ pub(super) fn model_items(pk: &Pickers, current: &str) -> Vec<Item> {
             pk.catalog.models.find_key(&std_key).filter(|m| !m.is_speed() && pk.visible(m) && matches_provider(m))
         };
         let cur = find(current);
-        let favorites = dedup_aliases(prefs.favorites.iter().filter_map(|k| find(k)), current, prefs);
+        let home = pk.folds.home();
+        let at_home = |m: &&Model| home.is_empty() || crate::presets::state::model_account_str(pk, m) == home;
+        let favorites = dedup_aliases(prefs.favorites.iter().filter_map(|k| find(k)).filter(at_home), current, prefs);
         let recent = dedup_aliases(
             prefs.recent.iter()
                 .filter_map(|k| find(k))
+                .filter(at_home)
                 .filter(|m| !favorites.iter().any(|f| same_name(m, f)))
                 .map(|m| cur.filter(|c| same_name(m, c)).unwrap_or(m)),
             current,
@@ -112,11 +117,11 @@ pub(super) fn model_items(pk: &Pickers, current: &str) -> Vec<Item> {
     let managed = pk.console_provider_ids();
     let first_managed = split.groups.iter().position(|g| managed.contains(&g.category));
 
-    let mut out: Vec<Item> = favorites.iter().map(|m| item(m, FAVORITES, opencode_i18n::t!("dialog.model.favorites"), true))
-        .chain(recent.iter().map(|m| item(m, RECENT, opencode_i18n::t!("dialog.model.recent"), true)))
+    let mut out: Vec<Item> = favorites.iter().map(|m| item(m, FAVORITES, opencode_i18n::t!("dialog.model.favorites")))
+        .chain(recent.iter().map(|m| item(m, RECENT, opencode_i18n::t!("dialog.model.recent"))))
         .collect();
     let mut push_group = |g: &opencode_kit::model::ModelGroup<'_>| {
-        out.extend(g.items.iter().map(|m| item(m, m.provider(), &m.group, false)));
+        out.extend(g.items.iter().map(|m| item(m, m.account_id(), &crate::groups::heading(m))));
     };
     for (idx, group) in split.groups.iter().enumerate() {
         if !managed.contains(&group.category) { push_group(group); }
@@ -124,7 +129,7 @@ pub(super) fn model_items(pk: &Pickers, current: &str) -> Vec<Item> {
     }
     if let Some(free) = split.free {
         let heading = opencode_i18n::t!("dialog.model.group.free");
-        out.extend(free.items.into_iter().map(|m| item(m, FREE, heading, false)));
+        out.extend(free.items.into_iter().map(|m| item(m, FREE, heading)));
     }
     workspace::apply_workspace_grouping(pk, out)
 }
@@ -147,4 +152,6 @@ pub(crate) fn cmp_provider_rank(a: &Model, b: &Model) -> std::cmp::Ordering {
     let pa = POPULAR.iter().position(|p| *p == a.provider()).unwrap_or(POPULAR.len());
     let pb = POPULAR.iter().position(|p| *p == b.provider()).unwrap_or(POPULAR.len());
     pa.cmp(&pb).then_with(|| if pa == POPULAR.len() { cmp_fold(&a.group, &b.group) } else { std::cmp::Ordering::Equal })
+        // Claude's accounts share its place in the order: the original leads, and none mixes in.
+        .then_with(|| a.account_id().cmp(b.account_id()))
 }

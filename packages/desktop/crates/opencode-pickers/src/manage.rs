@@ -48,8 +48,6 @@ pub struct Manage {
 pub(super) struct ManageSection<'a> {
     /// Collapse/menu/element key (`provider` or `FREE_GROUP_KEY`, `picker-sections.ts`).
     pub(super) category: String,
-    /// Underlying provider id (`"opencode"` for the free section).
-    pub(super) provider_id: String,
     pub(super) free: bool,
     pub(super) models: Vec<&'a Model>,
 }
@@ -101,8 +99,8 @@ impl Pickers {
         let mut groups: Vec<(String, Vec<&Model>)> = Vec::new();
         for m in models {
             match groups.last_mut() {
-                Some((p, list)) if p.as_str() == m.provider() => list.push(m),
-                _ => groups.push((m.provider().to_owned(), vec![m])),
+                Some((p, list)) if p.as_str() == m.account_id() => list.push(m),
+                _ => groups.push((m.account_id().to_owned(), vec![m])),
             }
         }
         #[cfg(target_arch = "wasm32")]
@@ -122,7 +120,6 @@ impl Pickers {
             if !managed.contains(&group.category) {
                 sections.push(ManageSection {
                     category: group.category.clone(),
-                    provider_id: group.items[0].provider().to_owned(),
                     free: false,
                     models: group.items.clone(),
                 });
@@ -138,17 +135,14 @@ impl Pickers {
             {
                 sections.push(ManageSection {
                     category: mg.category.clone(),
-                    provider_id: mg.items[0].provider().to_owned(),
                     free: false,
                     models: mg.items.clone(),
                 });
             }
         }
         if let Some(free) = split.free {
-            let provider_id = free.items[0].provider().to_owned();
             sections.push(ManageSection {
                 category: free.category,
-                provider_id,
                 free: true,
                 models: free.items,
             });

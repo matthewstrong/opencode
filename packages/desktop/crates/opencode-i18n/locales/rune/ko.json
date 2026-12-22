@@ -400,5 +400,9 @@
   "rune.sections.addTo": "섹션에 추가",
   "rune.sidebar.unsentDraft": "전송되지 않은 초안",
   "rune.settings.appearance.row.screenReader.title": "스크린 리더",
-  "rune.settings.appearance.row.screenReader.description": "채팅 상태를 알리고 스크린 리더 지원을 사용하거나 자동으로 감지합니다"
+  "rune.settings.appearance.row.screenReader.description": "채팅 상태를 알리고 스크린 리더 지원을 사용하거나 자동으로 감지합니다",
+  "rune.claudeAccount.name.label": "계정 이름",
+  "rune.claudeAccount.name.placeholder": "업무",
+  "rune.claudeAccount.name.description": "이 Claude 계정의 이름을 지정하세요. 이름은 각 모델 옆에 표시됩니다.",
+  "rune.claudeAccount.description": "터미널에서 이 명령을 실행하고 이 계정으로 로그인하세요. 로그인 정보가 따로 저장되므로 다른 계정은 로그인된 상태로 유지됩니다."
 }

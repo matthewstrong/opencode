@@ -324,7 +324,7 @@ pub(super) fn section_menu_keys(pk: &Pickers, sec: &ManageSection<'_>) -> Vec<St
     pk.catalog
         .models
         .iter()
-        .filter(|x| !x.is_speed() && x.provider() == sec.provider_id && x.free() == sec.free)
+        .filter(|x| !x.is_speed() && sec.models.first().is_some_and(|m| m.account_id() == x.account_id()) && x.free() == sec.free)
         .map(|x| x.key.to_string())
         .collect()
 }

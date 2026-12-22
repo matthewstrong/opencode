@@ -101,6 +101,9 @@ pub struct Connection {
     /// Experimental: the configured identity this sign-in belongs to (`experimental.identity`),
     /// shared by every provider and MCP server that uses it.
     pub identity: Option<String>,
+    /// Experimental: which of a provider's accounts this is, where all are in use at once
+    /// (`experimental.account`).
+    pub account: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -274,10 +277,11 @@ fn parse_connection(v: &Value) -> Connection {
     let status = connection_status(&v["status"]);
     if credential {
         let identity = s(&v["experimental"], "identity").filter(|id| !id.is_empty());
-        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), method: s(v, "method").unwrap_or_default(), status, identity };
+        let account = s(&v["experimental"], "account");
+        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), method: s(v, "method").unwrap_or_default(), status, identity, account };
     }
     let name = s(v, "name").unwrap_or_default();
-    Connection { credential, label: format!("${name}"), id: name, method: String::new(), status, identity: None }
+    Connection { credential, label: format!("${name}"), id: name, method: String::new(), status, identity: None, account: None }
 }
 
 fn connection_status(v: &Value) -> Option<ConnectionStatus> {
@@ -530,6 +534,13 @@ impl Server {
     /// Makes a stored credential its integration's active account.
     pub async fn credential_activate(&self, credential: &str) -> Result<(), String> {
         self.call("POST", &format!("/api/credential/{}/activate", encode_component(credential)), None).await.map(|_| ())
+    }
+
+    /// Stores a login another program manages (`POST /api/credential`). `activate` selects it.
+    pub async fn credential_create_external(&self, integration: &str, method: &str, label: &str, metadata: Option<Value>, activate: bool) -> Result<(), String> {
+        let mut value = json!({ "type": "external", "methodID": method });
+        if let Some(m) = metadata { value["metadata"] = m; }
+        self.call("POST", "/api/credential", Some(json!({ "integrationID": integration, "label": label, "value": value, "activate": activate }))).await.map(|_| ())
     }
 
     pub async fn credential_rename(&self, credential: &str, label: &str) -> Result<(), String> {

@@ -237,7 +237,7 @@ fn static_account_face(p: &Pal, info: &WorkspaceHeaderInfo) -> El {
 }
 
 #[inline(never)]
-fn lead_header_frame(p: &Pal, account_el: El, go_el: Option<El>, item: &Item) -> El {
+fn lead_header_frame(p: &Pal, title: Option<El>, account_el: El, go_el: Option<El>, item: &Item) -> El {
     let provider_name = opencode_i18n::t!("provider.connect.opencode.name");
     let top_line = row()
         .key("model-dialog-header-line")
@@ -245,11 +245,7 @@ fn lead_header_frame(p: &Pal, account_el: El, go_el: Option<El>, item: &Item) ->
         .h(20.0)
         .gap(6.0)
         .center_y()
-        .child(
-            text(provider_name.to_owned())
-                .font(pop::HEADER)
-                .color(p.faint),
-        )
+        .child(title.unwrap_or_else(|| text(provider_name.to_owned()).font(pop::HEADER).color(p.faint)))
         .child(account_el)
         .child(el().grow(1.0).min_w(0.0))
         .children(go_el);
@@ -402,6 +398,7 @@ fn lead_header_inner(
     p: &Pal,
     info: &WorkspaceHeaderInfo,
     item: &Item,
+    title: Option<El>,
     first_row_key: Option<String>,
 ) -> El {
     let accounts_open = matches!(s.pickers().header_menu, HeaderMenu::Accounts { .. });
@@ -444,7 +441,7 @@ fn lead_header_inner(
         }
         row().key("go-meter-wrap").pl(8.0).shrink().min_w(0.0).child(trigger)
     });
-    lead_header_frame(p, account_el, go_el, item)
+    lead_header_frame(p, title, account_el, go_el, item)
 }
 
 /// The OpenCode group's header in the model picker (`WorkspaceHeader`, `picker-header.tsx`,
@@ -454,9 +451,10 @@ pub(super) fn lead_header<S: PickerHost>(
     p: &Pal,
     info: &WorkspaceHeaderInfo,
     item: &Item,
+    title: Option<El>,
     first_row_key: Option<String>,
 ) -> El {
-    lead_header_inner(s, p, info, item, first_row_key)
+    lead_header_inner(s, p, info, item, title, first_row_key)
 }
 
 fn plan_badge(p: &Pal) -> El {

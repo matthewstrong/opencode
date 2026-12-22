@@ -236,7 +236,7 @@ fn set_provider_visibility(s: &mut dyn SettingsHost, provider: &str, visible: bo
     let keys: Vec<String> = s
         .models()
         .iter()
-        .filter(|m| !m.is_speed() && m.provider() == provider && m.free() == free)
+        .filter(|m| !m.is_speed() && m.account_id() == provider && m.free() == free)
         .map(|m| m.key.to_string())
         .collect();
     for key in keys {
@@ -641,7 +641,7 @@ fn build_group<H: ModelsHost>(
     let provider_id = models.first().map_or(category, |m| m.provider());
     let name = group_display_name(category, models, free);
     let trigger = section_header_trigger::<H>(p, &provider_trigger_key(category), category.to_owned(), widgets::provider_mark(provider_id, p.icon), name, None, open, searching);
-    let dots = provider_visibility_menu::<H>(p, anchor, provider_id, free, menu_open);
+    let dots = provider_visibility_menu::<H>(p, anchor, models.first().map_or(category, |m| m.account_id()), free, menu_open);
     let rows = open.then(|| models.iter().map(|m| model_row::<H>(host, p, m)).collect());
     group_frame(p, trigger, dots, rows)
 }

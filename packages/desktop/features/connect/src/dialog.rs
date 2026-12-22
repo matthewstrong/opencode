@@ -13,14 +13,15 @@ mod view;
 use self::accounts::account;
 use self::claude::claude;
 use self::connect::{connect_transition, models};
+use opencode_ui::claude_accounts;
+
 use crate::machine::{self as conn, Effect as ConnEffect, Event as ConnEvent, State as Conn};
 
 pub use self::claude::claude_checking;
-pub use self::view::{Body, Frame, body, frame};
+pub use self::view::{Body, ClaudeTrouble, Frame, body, frame};
 
 /// The OpenCode Console account is the `opencode` integration.
 pub const CONSOLE: &str = "opencode";
-pub const CLAUDE: &str = "claude-agent";
 /// `claude` gets 30 s to start and 30 more to read each model's context size.
 pub const CLAUDE_CHECK_TIMEOUT_S: f64 = 65.0;
 
@@ -44,6 +45,9 @@ pub enum ClaudePhase {
     Idle,
     /// The connect request is out; `replacing` names the accounts it replaces once saved.
     Starting { check: u32, replacing: Vec<String> },
+    /// A named login is being stored and the catalogs read again after it.
+    Saving { check: u32, replacing: Vec<String> },
+    SaveFailed(String),
     Checking { check: u32 },
     /// Models showed; the integration is read again before they count as a working login.
     Confirming { check: u32 },
@@ -54,7 +58,11 @@ pub enum ClaudePhase {
 pub enum Step {
     Accounts { action: AccountAction, connect: Conn },
     Connect { back: ReturnTo, copied: Option<(String, bool)>, connect: Conn },
-    Claude { back: ReturnTo, phase: ClaudePhase, connect: Conn },
+    /// `account` is the added account it checks, none for the original login. `name` is a new
+    /// account's, which the server doesn't list until its first check.
+    Claude { back: ReturnTo, phase: ClaudePhase, account: Option<String>, name: Option<String>, connect: Conn },
+    /// Names another Claude account before its sign-in command shows.
+    ClaudeName { connect: Conn },
     /// A Console workspace with no models yet; `pending` when its providers hadn't loaded.
     NoModels { back: ReturnTo, pending: bool, connect: Conn },
     Models,
@@ -63,7 +71,7 @@ pub enum Step {
 impl Step {
     pub fn connect(&self) -> Option<&Conn> {
         match self {
-            Self::Accounts { connect, .. } | Self::Connect { connect, .. } | Self::Claude { connect, .. } | Self::NoModels { connect, .. } => Some(connect),
+            Self::Accounts { connect, .. } | Self::Connect { connect, .. } | Self::Claude { connect, .. } | Self::ClaudeName { connect } | Self::NoModels { connect, .. } => Some(connect),
             Self::Models => None,
         }
     }
@@ -72,7 +80,8 @@ impl Step {
         match self.clone() {
             Self::Accounts { action, .. } => Self::Accounts { action, connect: c },
             Self::Connect { back, copied, .. } => Self::Connect { back, copied, connect: c },
-            Self::Claude { back, phase, .. } => Self::Claude { back, phase, connect: c },
+            Self::Claude { back, phase, account, name, .. } => Self::Claude { back, phase, account, name, connect: c },
+            Self::ClaudeName { .. } => Self::ClaudeName { connect: c },
             Self::NoModels { back, pending, .. } => Self::NoModels { back, pending, connect: c },
             Self::Models => Self::Models,
         }
@@ -81,6 +90,7 @@ impl Step {
     fn back(&self) -> ReturnTo {
         match self {
             Self::Connect { back, .. } | Self::Claude { back, .. } | Self::NoModels { back, .. } => *back,
+            Self::ClaudeName { .. } => ReturnTo::Accounts,
             _ => ReturnTo::Picker,
         }
     }
@@ -95,6 +105,8 @@ pub struct Accounts {
     pub problem: bool,
     /// The identity whose sign-in this is. An identity has one account, so there is no other to add.
     pub identity: Option<String>,
+    /// The Claude account the active one is; none for the original login.
+    pub claude: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,7 +151,14 @@ pub enum Event {
     RemoveRequested(String),
     AccountSettled { session: u32, attempt: u32 },
     ActivateRequested(String),
-    ClaudeCheck { replacing: Vec<String> },
+    /// A new account's name was entered; `account` is the id it gets.
+    ClaudeNamed { account: String, name: String },
+    /// A listed account was picked, to check its login again.
+    ClaudeOpened { account: Option<String> },
+    /// `label` is the listed account's name, which a new check keeps.
+    ClaudeCheck { replacing: Vec<String>, label: Option<String> },
+    /// The login was stored and the catalogs read again; `models` when its models already show.
+    ClaudeSaved { session: u32, check: u32, models: bool, result: Result<(), String> },
     ClaudeStatus { problem: bool, models: bool },
     ClaudeTimedOut { session: u32, check: u32 },
     ClaudeConfirmed { session: u32, check: u32, problem: bool, has_models: bool },
@@ -170,6 +189,7 @@ pub enum Effect {
     Connect { session: u32, provider: String, effect: Box<ConnEffect> },
     AccountActivate { session: u32, attempt: u32, provider: String, account: String },
     AccountRemove { session: u32, attempt: u32, provider: String, account: String, last: bool },
+    ClaudeSave { session: u32, check: u32, account: Option<String>, label: String },
     ClaudeReplace(Vec<String>),
     ClaudeTimer { session: u32, check: u32 },
     ClaudeConfirm { session: u32, check: u32 },
@@ -247,7 +267,7 @@ pub fn transition(d: &Dialog, event: Event) -> Transition {
             // The accounts list and Claude Agent's setup wait for the user, even with one method.
             let event = match event {
                 ConnEvent::Loaded { attempt, catalog, .. } => {
-                    ConnEvent::Loaded { attempt, catalog, manual: matches!(p.step, Step::Accounts { .. } | Step::Claude { .. }) }
+                    ConnEvent::Loaded { attempt, catalog, manual: matches!(p.step, Step::Accounts { .. } | Step::Claude { .. } | Step::ClaudeName { .. }) }
                 }
                 e => e,
             };
@@ -260,7 +280,7 @@ pub fn transition(d: &Dialog, event: Event) -> Transition {
                 #[cfg(target_arch = "wasm32")]
                 { crate::accounts_split::transition(d, p, action, connect, e) }
             }
-            Step::Claude { back, phase, connect } => claude(d, p, *back, phase, connect, e),
+            Step::Claude { .. } | Step::ClaudeName { .. } => claude(d, p, e),
             Step::Models => models(d, p, e),
             Step::Connect { back, connect, .. } => match e {
                 Event::LinkCopied { session, attempt_id, copied }
@@ -286,16 +306,25 @@ fn current(d: &Dialog, session: u32) -> bool {
 
 /// The first step: a healthy connected provider picked from the list shows its accounts.
 fn entry(provider: &str, from_picker: bool, accounts: &Accounts, connect: Conn) -> Step {
-    let claude = provider == CLAUDE;
-    if from_picker && accounts.count > 0 && !(claude && accounts.problem) {
+    let broken = claude_broken(provider, accounts);
+    if from_picker && accounts.count > 0 && !broken {
         return Step::Accounts { action: AccountAction::Idle, connect };
     }
-    fresh(provider, ReturnTo::Picker, connect)
+    // A Claude account that works has nothing to sign in to again, so this asks for another one.
+    if provider == claude_accounts::PROVIDER && accounts.count > 0 && !broken {
+        return Step::ClaudeName { connect };
+    }
+    fresh(provider, ReturnTo::Picker, accounts.claude.clone(), connect)
 }
 
-fn fresh(provider: &str, back: ReturnTo, connect: Conn) -> Step {
-    if provider == CLAUDE {
-        return Step::Claude { back, phase: ClaudePhase::Idle, connect };
+/// The only Claude login needs its sign-in back. One of several is mended from the accounts list.
+fn claude_broken(provider: &str, accounts: &Accounts) -> bool {
+    provider == claude_accounts::PROVIDER && accounts.problem && accounts.count == 1
+}
+
+fn fresh(provider: &str, back: ReturnTo, account: Option<String>, connect: Conn) -> Step {
+    if provider == claude_accounts::PROVIDER {
+        return Step::Claude { back, phase: ClaudePhase::Idle, account, name: None, connect };
     }
     Step::Connect { back, copied: None, connect }
 }
@@ -316,8 +345,8 @@ pub fn back_target(d: &Dialog) -> Option<BackTarget> {
         Step::Models => None,
         Step::Accounts { .. } => picker,
         Step::NoModels { .. } => Some(BackTarget::Methods),
-        Step::Claude { back, .. } => {
-            if *back == ReturnTo::Accounts && p.accounts.count > 0 {
+        Step::Claude { .. } | Step::ClaudeName { .. } => {
+            if p.step.back() == ReturnTo::Accounts && p.accounts.count > 0 {
                 Some(BackTarget::Accounts)
             } else {
                 picker
@@ -384,8 +413,8 @@ fn synced(d: &Dialog, p: &Provider, accounts: Accounts) -> Transition {
 
 /// Accounts that ran out, or a Claude Agent login that broke, leave the list for the setup.
 pub(crate) fn after_accounts(p: &Provider, action: AccountAction, connect: Conn) -> Step {
-    if p.accounts.count == 0 || (p.id == CLAUDE && p.accounts.problem) {
-        return fresh(&p.id, ReturnTo::Picker, connect);
+    if p.accounts.count == 0 || claude_broken(&p.id, &p.accounts) {
+        return fresh(&p.id, ReturnTo::Picker, p.accounts.claude.clone(), connect);
     }
     Step::Accounts { action, connect }
 }

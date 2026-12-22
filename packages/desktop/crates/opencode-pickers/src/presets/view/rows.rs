@@ -119,7 +119,7 @@ fn preset_row_inner(
 ) -> El {
     let is_preset = matches!(d.r.kind, RowKind::Preset(_));
     let name_el = matched_name(p, offer_name(&d.r.model.name, d.offer), mark);
-    // Share the remaining width between model and provider after the fixed controls.
+    // The model gives way before its provider once the fixed controls have their room.
     let mut name_group = row()
         .key("preset-name")
         .gap(6.0)
@@ -141,6 +141,7 @@ fn preset_row_inner(
                 .key("preset-provider")
                 .font(ROW_TEXT)
                 .color(p.faint)
+                .max_w(180.0)
                 .truncate_fade()
                 .shrink()
                 .help_when_truncated(provider)
@@ -363,7 +364,9 @@ fn matched_name(p: &Pal, name: &str, mark: Option<Range<usize>>) -> El {
     label
         .font(ROW_TEXT)
         .color(p.text)
-        .shrink()
+        // The account outlasts the name in a tight row: two accounts can serve one model.
+        .shrink_by(1000.0)
+        .min_w(0.0)
         .truncate_fade()
         .help_when_truncated(name)
         .help_above()

@@ -274,6 +274,9 @@ fn handle_ops(s: &mut dyn ops::PresetOps, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         KeyAction::PickActive => {
+            if ops::turn_header(s, None) {
+                return true;
+            }
             let preset = if s.pickers().search.preedit().is_none() {
                 ops::active_row(s).map(|r| r.preset)
             } else {
@@ -290,6 +293,9 @@ fn handle_ops(s: &mut dyn ops::PresetOps, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         KeyAction::StepEffort(delta) => {
+            if ops::turn_header(s, Some(delta > 0)) {
+                return true;
+            }
             let stepped = ops::active_row(s).and_then(|row| {
                 let scale = effort_scale(row.model.effort_levels());
                 let current = row.preset.variant.as_deref();

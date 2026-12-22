@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use super::actions::ops;
 use super::state::{
     Entry, Heading, Row, RowKind, ValidPreset, by_provider, catalog_row_with_prefix, group_rows, listed_models,
-    model_row,
+    model_account_str, model_row,
 };
 use super::{Preset, same_preset};
 use crate::{PickerHost, Pickers};
@@ -21,6 +21,7 @@ const RECENT_ROWS: usize = 3;
 #[inline(never)]
 fn recent_at_open_ops(s: &dyn ops::PresetOps) -> Vec<String> {
     let pk = s.pickers();
+    let home = pk.folds.home();
     let favorites = ops::valid_presets(s);
     let now = ops::current_preset(s);
     let starred: HashSet<&str> = favorites.iter().map(|f| f.model.key.as_ref()).collect();
@@ -35,7 +36,7 @@ fn recent_at_open_ops(s: &dyn ops::PresetOps) -> Vec<String> {
             break;
         }
         let key = pk.standard_key(key);
-        let listed = pk.catalog.models.find_key(&key).is_some_and(|m| !m.is_speed() && pk.visible(m));
+        let listed = pk.catalog.models.find_key(&key).is_some_and(|m| !m.is_speed() && pk.visible(m) && model_account_str(pk, m) == home);
         if listed && !starred.contains(key.as_str()) && !out.contains(&key) {
             out.push(key);
         }
@@ -44,13 +45,14 @@ fn recent_at_open_ops(s: &dyn ops::PresetOps) -> Vec<String> {
 }
 
 /// The models Recent lists, as the menu opens: the model in use when no favorite is it, then the
-/// models used last that are not starred.
+/// models of its account used last that are not starred.
 #[inline]
 pub fn recent_at_open<S: PickerHost>(s: &S) -> Vec<String> {
     recent_at_open_ops(s)
 }
 
-/// The list with nothing typed: Favorites, Recent, then every model by account.
+/// The list with nothing typed: the account in use's Favorites and Recent, then every model by
+/// account, that account's alone open.
 pub(super) fn entries<'a>(
     pk: &'a Pickers,
     agent: &str,
@@ -59,6 +61,7 @@ pub(super) fn entries<'a>(
 ) -> Vec<Entry<'a>> {
     let favorites: Vec<Row<'a>> = valid
         .iter()
+        .filter(|entry| model_account_str(pk, entry.model) == pk.folds.home())
         .map(|entry| Row {
             kind: RowKind::Preset(entry.index),
             id: format!("preset:{}", entry.index),
@@ -92,6 +95,7 @@ pub(super) fn entries<'a>(
         out.push(Entry::Section {
             heading: Heading::Favorites,
             label: opencode_i18n::t!("model.presets.view.presets").to_owned(),
+            open: None,
             rows: favorites,
         });
     }
@@ -99,6 +103,7 @@ pub(super) fn entries<'a>(
         out.push(Entry::Section {
             heading: Heading::Recent,
             label: opencode_i18n::t!("dialog.model.recent").to_owned(),
+            open: None,
             rows: recent,
         });
     }
@@ -112,7 +117,13 @@ pub(super) fn entries<'a>(
         .into_iter()
         .map(|model| catalog_row_with_prefix(pk, agent, valid, model, None, CATALOG))
         .collect();
-    out.extend(group_rows(pk, models));
+    out.extend(group_rows(pk, models).into_iter().map(|entry| match entry {
+        Entry::Section { heading: Heading::Account(id), label, rows, .. } => {
+            let open = pk.folds.is_open(id, id);
+            Entry::Section { heading: Heading::Account(id), label, open: Some(open), rows: if open { rows } else { Vec::new() } }
+        }
+        entry => entry,
+    }));
 
     out
 }

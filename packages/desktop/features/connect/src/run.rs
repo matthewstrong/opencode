@@ -10,6 +10,7 @@ use std::time::Duration;
 use opencode_kit::client::Server;
 use opencode_kit::integration::{AttemptStatus, Method, MethodKind};
 use opencode_kit::servers::ServerKey;
+use opencode_ui::claude_accounts;
 use rune::Tx;
 use rune::machine::Attempt;
 use serde_json::Value;
@@ -17,7 +18,7 @@ use serde_json::Value;
 pub use self::catalog_jobs::{CatalogReply, CatalogRequest, apply_catalog_reply_on, execute_catalog_request};
 use self::catalog_jobs::{CONSOLE_SETTLE_TRIES, dialog_matches, finish_refresh_connection, refresh_connection, settle_account};
 use crate::catalog::{self, CatalogRead, SyncAfter};
-use crate::dialog::{CLAUDE, CLAUDE_CHECK_TIMEOUT_S, CONSOLE, Effect, Event, Snapshot};
+use crate::dialog::{CLAUDE_CHECK_TIMEOUT_S, CONSOLE, Effect, Event, Snapshot};
 use crate::machine::{Catalog, Effect as SignIn, Event as Answer, Outcome, Signin};
 use crate::picker_reads::{self, PickerList, PickerRead};
 use crate::ConnectHost;
@@ -132,6 +133,13 @@ pub enum ConnectRequest {
     CredentialRemove {
         account: String,
     },
+    ClaudeSave {
+        session: u32,
+        check: u32,
+        dir: Option<String>,
+        account: Option<String>,
+        label: String,
+    },
 }
 
 /// Boxed payload for [`ConnectReply::DialogResult`].
@@ -177,6 +185,12 @@ pub enum ConnectReply {
     AccountActivated(Box<AccountOpReply>),
     AccountRemoved(Box<AccountOpReply>),
     AccountRenamed {
+        dir: Option<String>,
+        result: Result<(), String>,
+    },
+    ClaudeSaved {
+        session: u32,
+        check: u32,
         dir: Option<String>,
         result: Result<(), String>,
     },
@@ -295,6 +309,12 @@ pub async fn execute_request(srv: &Server, request: ConnectRequest) -> ConnectRe
             drop(srv.credential_remove(&account).await);
             ConnectReply::None
         }
+        ConnectRequest::ClaudeSave { session, check, dir, account, label } => {
+            let metadata = account.as_ref().map(|id| serde_json::json!({ "account": id, "configDir": claude_accounts::folder(id) }));
+            // Every account is in use, so an added one leaves the original selected.
+            let result = srv.credential_create_external(claude_accounts::PROVIDER, "claude-login", &label, metadata, account.is_none()).await;
+            ConnectReply::ClaudeSaved { session, check, dir, result }
+        }
     }
 }
 
@@ -319,12 +339,15 @@ pub fn apply_reply_on(host: &mut dyn ConnectHost, reply_server: &ServerKey, repl
                     crate::connect_event(host, Event::AccountSettled { session, attempt }, tx);
                 }
                 SyncAfter::ClaudeConfirm { session, check } => {
-                    let problem = crate::accounts_of(host, CLAUDE).problem;
+                    let (problem, has_models) = crate::steps::claude::standing(host);
                     if dir.is_none() && ok && !problem {
                         picker_reads::invalidate_non_default(host);
                     }
-                    let has_models = crate::has_models(host, CLAUDE);
                     crate::connect_event(host, Event::ClaudeConfirmed { session, check, problem, has_models }, tx);
+                }
+                SyncAfter::ClaudeSaved { session, check } => {
+                    let (_, models) = crate::steps::claude::standing(host);
+                    crate::connect_event(host, Event::ClaudeSaved { session, check, models, result: Ok(()) }, tx);
                 }
                 SyncAfter::RefreshConnection { dir, provider, session, attempt, tries } => {
                     finish_refresh_connection(host, reply_server, dir, provider, session, attempt, tries, ok, tx);
@@ -375,6 +398,13 @@ pub fn apply_reply_on(host: &mut dyn ConnectHost, reply_server: &ServerKey, repl
             }
             catalog::sync_catalogs_on(host, reply_server, dir);
         }
+        ConnectReply::ClaudeSaved { session, check, dir, result } => match result {
+            Ok(()) => catalog::sync_catalogs_with_on(host, reply_server, dir, SyncAfter::ClaudeSaved { session, check }),
+            Err(error) if dialog_matches(host, reply_server) => {
+                crate::connect_event(host, Event::ClaudeSaved { session, check, models: false, result: Err(error) }, tx);
+            }
+            Err(_) => {}
+        },
         ConnectReply::ClaudeTimedOut { session, check } => {
             if dialog_matches(host, reply_server) {
                 crate::connect_event(host, Event::ClaudeTimedOut { session, check }, tx);
@@ -397,6 +427,14 @@ pub(crate) fn run_effect(host: &mut dyn ConnectHost, server: &ServerKey, dir: Op
         }
         Effect::AccountRemove { session, attempt, provider, account, last } => {
             run_account_op(host, server, dir, session, attempt, &provider, account, Some(last));
+        }
+        Effect::ClaudeSave { session, check, account, label } => {
+            let dir = dir.map(str::to_owned);
+            if !host.can_write() {
+                host.spawn_job_on(server, ConnectJob::Defer { reply: ConnectReply::ClaudeSaved { session, check, dir, result: Err(read_only()) } });
+                return;
+            }
+            spawn_server_on(host, server, ConnectRequest::ClaudeSave { session, check, dir, account, label });
         }
         Effect::ClaudeReplace(ids) => {
             if !host.can_write() { return; }

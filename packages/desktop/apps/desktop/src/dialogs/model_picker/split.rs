@@ -284,8 +284,7 @@ mod lazy {
         let pk = &s.composer_ext.pickers;
         matches!(pk.menu, menu::State::Closed)
             && pk.provider_filter.is_none()
-            && pk.collapsed_providers.is_empty()
-            && pk.collapsed_providers.capacity() == 0
+            && pk.folds.is_clear()
             && !pk.header_menu.is_open()
             && !pk.search.focused
             && !pk.search.is_composing()
@@ -360,8 +359,7 @@ mod lazy {
         let eff = {
             let st: &mut PickersState = pk;
             st.provider_filter = None;
-            st.collapsed_providers.clear();
-            st.collapsed_providers.shrink_to(0);
+            st.folds.clear();
             let was_model = matches!(st.menu, menu::State::Model);
             let mut eff = menu::step(&mut st.menu, menu::Event::Close(reason));
             if was_model && matches!(eff, menu::Effect::FocusComposer) && matches!(reason, menu::CloseReason::Escape | menu::CloseReason::Picked) && tx.system_screen_reader() {

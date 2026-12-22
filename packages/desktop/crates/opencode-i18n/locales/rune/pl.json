@@ -402,5 +402,9 @@
   "rune.sections.addTo": "Dodaj do sekcji",
   "rune.sidebar.unsentDraft": "Niewysłana wersja robocza",
   "rune.settings.appearance.row.screenReader.title": "Czytnik ekranu",
-  "rune.settings.appearance.row.screenReader.description": "Ogłaszaj stan czatu i włącz obsługę czytnika ekranu lub wykrywaj automatycznie"
+  "rune.settings.appearance.row.screenReader.description": "Ogłaszaj stan czatu i włącz obsługę czytnika ekranu lub wykrywaj automatycznie",
+  "rune.claudeAccount.name.label": "Nazwa konta",
+  "rune.claudeAccount.name.placeholder": "Praca",
+  "rune.claudeAccount.name.description": "Nazwij to konto Claude. Nazwa jest widoczna obok każdego z jego modeli.",
+  "rune.claudeAccount.description": "Uruchom to polecenie w terminalu i zaloguj się na to konto. Logowanie jest przechowywane osobno, więc pozostałe konta pozostają zalogowane."
 }

@@ -355,7 +355,7 @@ pub fn payer_of(provider_id: &str, integration_id: Option<&str>, free: bool) -> 
     if integration_id == Some("opencode") {
         return Payer::Console;
     }
-    if provider_id == "claude-agent"
+    if provider_id.starts_with("claude-agent")
         || provider_id.starts_with("github-copilot")
         || provider_id.ends_with("-plan")
     {

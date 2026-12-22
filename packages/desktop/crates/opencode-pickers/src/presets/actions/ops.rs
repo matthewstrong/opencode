@@ -8,7 +8,7 @@ use rune::Tx;
 use super::super::list::CATALOG;
 use super::super::state::{
     Entry, Heading, Row, RowKind, SpeedEvent, ValidPreset, active_row_in, current_model_inner,
-    current_preset_inner, entries_inner, is_favorite_model, listed_models, model_account,
+    current_preset_inner, entries_inner, is_favorite_model, listed_models, model_account, model_account_str,
     own_id, presets_list_inner, rows_from_entries, valid_presets_inner,
 };
 use super::super::{Preset, ordered_speeds, same_models, same_preset, toggle_speed};
@@ -160,9 +160,11 @@ pub(in super::super) fn apply_preset(s: &mut dyn PresetOps, preset: &Preset) {
 
 #[inline(never)]
 pub(super) fn switch_to_slot(s: &mut dyn PresetOps, number: usize) {
-    let preset = number
-        .checked_sub(1)
-        .and_then(|i| valid_presets(s).get(i).map(|v| v.preset.clone()));
+    // The slots count the favorites the menu lists, so a shortcut never switches accounts.
+    let home = crate::groups::home_of(s.pickers(), &s.selection().model);
+    let preset = number.checked_sub(1).and_then(|i| {
+        valid_presets(s).into_iter().filter(|v| model_account_str(s.pickers(), v.model) == home).nth(i).map(|v| v.preset)
+    });
     if let Some(preset) = preset {
         apply_preset(s, &preset);
     }
@@ -173,33 +175,61 @@ pub(super) fn highlight_row(pk: &mut Pickers, id: String, tx: &mut Tx) {
     let pm = &mut pk.preset_menu;
     pm.active = id;
     pm.speed_menu.step(SpeedEvent::Close);
+    if crate::groups::folded_group(&pm.active).is_some() {
+        return tx.scroll_into_view_in("model-presets-scroll", pm.active.clone());
+    }
     with_prefixed_key("model-presets-row-", &pm.active, |row| {
         tx.scroll_into_view_in("model-presets-scroll", row);
     });
 }
 
-fn step_highlight_id(list: &[Row<'_>], cur_id: Option<&str>, delta: i32) -> Option<String> {
+/// Where the arrows stop: each group's header that folds, then its rows while open.
+fn stops(entries: Vec<Entry<'_>>) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in entries {
+        let Entry::Section { heading, open, rows, .. } = entry else { continue };
+        if let (Heading::Account(id), Some(_)) = (heading, open) {
+            out.push(crate::groups::fold_key(id));
+        }
+        out.extend(rows.into_iter().map(|r| r.id));
+    }
+    out
+}
+
+fn step_highlight_id(list: &[String], cur_id: Option<&str>, delta: i32) -> Option<String> {
     if list.is_empty() {
         return None;
     }
     let at = cur_id
-        .and_then(|id| list.iter().position(|r| r.id == id))
+        .and_then(|id| list.iter().position(|r| r == id))
         .unwrap_or(0) as i32;
     let next = (at + delta).clamp(0, (list.len() - 1) as i32) as usize;
-    Some(list[next].id.clone())
+    Some(list[next].clone())
 }
 
 #[inline(never)]
 pub(in super::super) fn move_highlight(s: &mut dyn PresetOps, delta: i32, tx: &mut Tx) {
     let next_id = {
         let ro: &dyn PresetOps = s;
-        let list = rows(ro);
-        let cur_id = active_row(ro).map(|r| r.id);
+        let list = stops(entries(ro));
+        let active = &ro.pickers().preset_menu.active;
+        let cur_id = active_row(ro).map(|r| r.id).or_else(|| Some(active.clone()));
         step_highlight_id(&list, cur_id.as_deref(), delta)
     };
     if let Some(next_id) = next_id {
         highlight_row(s.pickers_mut(), next_id, tx);
     }
+}
+
+/// Turns the lit group header, or only opens or shuts it. False when a model's row is lit.
+#[inline(never)]
+pub(in super::super) fn turn_header(s: &mut dyn PresetOps, open: Option<bool>) -> bool {
+    let pk = s.pickers_mut();
+    let Some(group) = crate::groups::folded_group(&pk.preset_menu.active).map(str::to_owned) else { return false };
+    if open.is_none_or(|open| open != pk.folds.is_open(&group, &group)) {
+        pk.folds.toggle(&group);
+    }
+    true
 }
 
 #[inline(never)]
@@ -342,7 +372,10 @@ fn next_provider_plan(pk: &Pickers, row: &Row<'_>) -> Option<(String, RowKind, P
         return None;
     }
     let catalog = listed_models(pk);
-    let peers = same_models(row.model, &catalog);
+    // Favorites lists one account, so Tab stays in it (a Console workspace has several providers).
+    let account = model_account_str(pk, row.model);
+    let mut peers = same_models(row.model, &catalog);
+    peers.retain(|m| model_account_str(pk, m) == account);
     if peers.len() < 2 {
         return None;
     }

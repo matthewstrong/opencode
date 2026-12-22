@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use opencode_kit::integration::{Connection, Integration};
+use opencode_ui::claude_accounts;
 use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::{Pal, kit};
 use rune::{
@@ -113,6 +114,10 @@ fn rename_key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// A connection that needs a fresh sign-in has its own link or signs in again.
 fn choose_account(host: &mut dyn ConnectHost, a: &Connection, tx: &mut Tx) {
     tx.instant();
+    // All of Claude's accounts are in use, so there is none to switch to: this checks the login again.
+    if provider_id(host) == claude_accounts::PROVIDER {
+        return emit(host, Event::ClaudeOpened { account: a.account.clone() }, tx);
+    }
     match &a.status {
         Some(st) if st.url.is_some() => open_url(host, st.url.as_deref().unwrap_or_default(), tx),
         Some(_) => emit(host, Event::AccountAdd, tx),
@@ -413,7 +418,7 @@ fn view_inner(
             );
             continue;
         }
-        let is_active = active.as_deref() == Some(a.id.as_str());
+        let is_active = id != claude_accounts::PROVIDER && active.as_deref() == Some(a.id.as_str());
         let label = if a.status.is_some() {
             format!(
                 "{}, {}",
@@ -425,9 +430,6 @@ fn view_inner(
         };
         let mut line = row()
             .key(format!("account-{}", a.id))
-            .role("radio")
-            .focus_selected(is_active)
-            .checked(is_active)
             .label(label)
             .grow(1.0)
             .shrink()
@@ -450,6 +452,7 @@ fn view_inner(
                     .shrink()
                     .truncate(),
             );
+        line = if id == claude_accounts::PROVIDER { line.role("button") } else { line.role("radio").focus_selected(is_active).checked(is_active) };
         if a.status.is_some() {
             line = line.child(spacer()).child(
                 text(opencode_i18n::t!("dialog.provider.needsSignIn"))

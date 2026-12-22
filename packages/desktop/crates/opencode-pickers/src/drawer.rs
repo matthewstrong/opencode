@@ -122,18 +122,16 @@ mod provider_ops {
 
 #[inline(never)]
 fn toggle_collapsed(pk: &mut super::Pickers, fold: &str) {
-    if !pk.collapsed_providers.remove(fold) {
-        pk.collapsed_providers.insert(fold.to_owned());
-        pk.hover = super::hover::Hover::fresh();
-    }
+    pk.folds.toggle(fold);
+    pk.hover = super::hover::Hover::fresh();
 }
 
 #[inline(never)]
 fn provider_inner(s: &dyn provider_ops::ProviderOps, p: &Pal, items: &[Item], selected: &str, searching: bool) -> El {
     let first = &items[0];
     let fold = first.group.clone();
-    let open = searching || !s.pickers().collapsed_providers.contains(&fold);
-    let mark_id = if first.group == FREE { "opencode" } else { first.group.as_str() };
+    let open = super::groups::group_open(s.pickers(), &fold);
+    let mark_id = super::groups::mark_id(&first.group);
     let name = if first.group == FREE {
         opencode_i18n::t!("provider.connect.opencode.freeName").to_owned()
     } else if first.heading.is_empty() {
@@ -195,12 +193,20 @@ fn provider_inner(s: &dyn provider_ops::ProviderOps, p: &Pal, items: &[Item], se
                 );
                 let mut opt = opt
                     .child(row().key("name").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y()
-                        .child(text(item.label.clone()).font(ROW).color(p.text).truncate().shrink().min_w(0.0))
+                        .child(text(item.label.clone()).font(ROW).color(p.text).truncate().shrink_by(1000.0).min_w(0.0))
+                        .children((!item.note.is_empty()).then(|| text(item.note.clone()).key("note").font(ROW).color(p.faint).max_w(160.0).truncate().shrink().min_w(0.0)))
                         // The drawer leaves Favorites out, so every favorite shows its star here.
                         .children(starred.then(|| super::dialog::favorite_star(p))))
                     .children((item.key == selected).then(|| icon(&ic::CHECK, 14.0).color(p.icon)));
+                let mut about = item.note.clone();
                 if starred {
-                    opt = opt.description_static(opencode_i18n::t!("rune.model.favorited"));
+                    if !about.is_empty() {
+                        about.push_str(", ");
+                    }
+                    about.push_str(opencode_i18n::t!("rune.model.favorited"));
+                }
+                if !about.is_empty() {
+                    opt = opt.description(about);
                 }
                 card.child(opt).children((i + 1 < n).then(|| el().h(0.5).mx(12.0).fill(p.border)))
             },
@@ -215,7 +221,7 @@ fn provider_inner(s: &dyn provider_ops::ProviderOps, p: &Pal, items: &[Item], se
 }
 
 /// A provider's section (`settings-models-provider`): its collapsible header over a `catalog` card.
-/// Active searches keep matching sections expanded without altering `collapsed_providers`.
+/// Active searches keep matching sections expanded without altering which are folded.
 fn provider<S: PickerHost>(s: &S, p: &Pal, items: &[Item], selected: &str, searching: bool) -> El {
     provider_inner(s, p, items, selected, searching)
 }

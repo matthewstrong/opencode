@@ -76,7 +76,7 @@ impl PickerHost for App {
     }
     /// Desktop's order, not another session's model: a server with no sessions still names one.
     fn picker_fallback_model(&self) -> Option<ModelRef> {
-        self.composer_ext.pickers.fallback_model()
+        self.composer_ext.pickers.project_model(self.picker_project_scope())
     }
     fn picker_subagent(&self) -> Option<(String, Selection)> {
         let Route::Session { id, .. } = rune::Tracked::untracked(&self.route) else { return None };
@@ -95,6 +95,9 @@ impl PickerHost for App {
         if self.picker_scope() == scope {
             crate::attachments::stage_incompatible_audio(self);
         }
+    }
+    fn picker_model_picked(&mut self) {
+        project_model::save(self);
     }
     fn picker_agent_enabled(&self) -> bool {
         if self.settings.show_agent {
@@ -354,7 +357,7 @@ impl App {
                 let (p, i) = pk.remembered_speed_parts(&m.provider, &m.id);
                 (p, i, m.variant.as_str())
             })
-            .or_else(|| pk.fallback_model_ref())
+            .or_else(|| pk.project_model_ref(self.picker_project_scope()))
             .unwrap_or(("", "", ""));
         let variant = pk.resolve_variant_ref(
             agent,
@@ -564,6 +567,7 @@ impl App {
     /// Notes the pick prompt `id` goes out with. A queued prompt is left out: it only records a
     /// choice, without switching the running session, so its pick stays held.
     pub(crate) fn note_pick(&mut self, id: &str, prompt: &Prompt) {
+        project_model::save_first(self);
         let scope = self.picker_scope();
         let pick = if prompt.delivery != Some(opencode_kit::model::Delivery::Queue)
             && matches!(*self.route, Route::Session { .. })
@@ -654,6 +658,7 @@ impl App {
     }
 }
 
+mod project_model;
 pub(crate) mod saved;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod stories;

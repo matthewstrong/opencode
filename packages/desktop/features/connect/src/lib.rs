@@ -631,6 +631,7 @@ pub fn accounts_of(host: &dyn ConnectHost, id: &str) -> Accounts {
         active: list.first().map(|a| a.id.clone()),
         problem: list.first().is_some_and(|a| a.status.is_some()),
         identity,
+        claude: list.first().and_then(|a| a.account.clone()),
     }
 }
 
@@ -699,8 +700,8 @@ pub fn catalogs_changed_on(host: &mut dyn ConnectHost, server: &ServerKey, tx: &
     let accounts = accounts_of(host, &id);
     connect_event(host, Event::AccountsSynced(accounts.clone()), tx);
     if claude {
-        let models = !connection_models(host, &id).is_empty();
-        connect_event(host, Event::ClaudeStatus { problem: accounts.problem, models }, tx);
+        let (problem, models) = steps::claude::standing(host);
+        connect_event(host, Event::ClaudeStatus { problem, models }, tx);
     }
 }
 

@@ -430,6 +430,11 @@ pub enum SyncAfter {
         session: u32,
         check: u32,
     },
+    /// A named Claude login was stored.
+    ClaudeSaved {
+        session: u32,
+        check: u32,
+    },
     RefreshConnection {
         dir: Option<String>,
         provider: String,
