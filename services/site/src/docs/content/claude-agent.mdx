@@ -87,19 +87,29 @@ Set them on a model to override the provider's values for that model.
 
 ## Use a second Claude account
 
-Sign in to the second account in its own folder. Your usual login stays unchanged.
+Use a personal and a work account side by side. In the desktop app:
+
+1. Open **Integrations**, choose **Claude Agent**, then **Add account**.
+2. Name the account, for example `Work`.
+3. Run the command it shows in a terminal and sign in. It keeps the login in a folder of its own, so your usual login
+   stays signed in.
+4. Select **Connect**.
+
+On macOS and Linux, the command for an account named `Work` is:
 
 ```bash
-CLAUDE_CONFIG_DIR="$HOME/.claude-2" claude auth login
+CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude auth login
 ```
 
-In PowerShell:
+Each account has its own group in the model menu, and its name shows next to each of its models. OpenCode never switches
+between these accounts by itself: a session stays on the account of its model, and a project's new sessions start on the
+account you last used there.
 
-```powershell
-$env:CLAUDE_CONFIG_DIR = "$HOME\.claude-2"; claude auth login
-```
+In config, a model of an added account is `claude-agent/@work/opus`.
 
-Then add models that use that folder:
+### Set the folder in config
+
+You can also add models that use another login folder yourself:
 
 ```jsonc title="opencode.jsonc"
 {
