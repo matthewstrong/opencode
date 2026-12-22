@@ -400,5 +400,9 @@
   "rune.sections.addTo": "Zu Abschnitt hinzufügen",
   "rune.sidebar.unsentDraft": "Nicht gesendeter Entwurf",
   "rune.settings.appearance.row.screenReader.title": "Screenreader",
-  "rune.settings.appearance.row.screenReader.description": "Chat-Status ansagen und Screenreader-Unterstützung aktivieren oder automatisch erkennen"
+  "rune.settings.appearance.row.screenReader.description": "Chat-Status ansagen und Screenreader-Unterstützung aktivieren oder automatisch erkennen",
+  "rune.claudeAccount.name.label": "Kontoname",
+  "rune.claudeAccount.name.placeholder": "Arbeit",
+  "rune.claudeAccount.name.description": "Benenne dieses Claude-Konto. Der Name steht neben jedem seiner Modelle.",
+  "rune.claudeAccount.description": "Führe diesen Befehl in einem Terminal aus und melde dich mit diesem Konto an. Die Anmeldung wird separat gespeichert, sodass deine anderen Konten angemeldet bleiben."
 }

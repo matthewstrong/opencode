@@ -116,7 +116,8 @@ impl<'a> IntoIterator for &'a PickerItems {
 }
 
 /// Complete invalidation stamp for `model_items`, covering every catalog slice,
-/// preference list (`favorites`, `recent`, `user` visibility), and active UI locale.
+/// preference list (`favorites`, `recent`, `user` visibility), the account Favorites and Recent
+/// are limited to, and active UI locale.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ModelItemsStamp {
     catalog_id: u64,
@@ -135,6 +136,7 @@ impl ModelItemsStamp {
         prefs.favorites.hash(&mut h);
         prefs.recent.hash(&mut h);
         prefs.user.hash(&mut h);
+        state.folds.home().hash(&mut h);
         Self {
             catalog_id: Tracked::id(&pk.catalog),
             catalog_ver: Tracked::version(&pk.catalog),
@@ -316,12 +318,7 @@ impl Pickers {
                 total = total.saturating_add(k.capacity());
             }
         }
-        total = total.saturating_add(
-            s.collapsed_providers.capacity().saturating_mul(size_of::<String>() + 1),
-        );
-        for k in &s.collapsed_providers {
-            total = total.saturating_add(k.capacity());
-        }
+        total = total.saturating_add(s.folds.estimated_bytes());
         if let Ok(cache) = s.items_cache.0.try_borrow()
             && let Some(entry) = cache.as_ref()
         {

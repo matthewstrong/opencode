@@ -567,6 +567,183 @@ describe("ClaudeAgentPlugin connection", () => {
   )
 })
 
+describe("ClaudeAgentPlugin accounts", () => {
+  const workDir = path.join(os.homedir(), ".claude-work")
+  const saved = (id: string) => ({ models: [{ id, name: id, efforts: [], contextWindow: 200_000 }] })
+
+  const addWork = Effect.fn(function* (metadata?: Record<string, unknown>) {
+    const credentials = yield* Credential.Service
+    return yield* credentials.create({
+      integrationID,
+      label: "Work",
+      activate: false,
+      value: Credential.External.make({
+        type: "external",
+        methodID: Integration.MethodID.make(ClaudeIntegration.METHOD_ID),
+        metadata: { account: "work", ...metadata },
+      }),
+    })
+  })
+
+  // Every listed model by ID, with the name of its account
+  const accounts = Effect.gen(function* () {
+    const result: Record<string, string | undefined> = {}
+    for (const model of yield* claudeModels) result[model.id] = model.experimental?.account?.label
+    return result
+  })
+
+  const connections = Effect.gen(function* () {
+    return (yield* (yield* Integration.Service).get(integrationID))?.connections ?? []
+  })
+
+  const chat = Effect.fn(function* (modelID: string, sessionID: string) {
+    const model = find(yield* claudeModels, modelID)
+    const sdk = yield* (yield* AISDK.Service).runSDK({
+      model,
+      package: ClaudeProvider.PACKAGE,
+      options: { ...model.settings },
+    })
+    const language: LanguageModelV3 = sdk.sdk.languageModel(model.modelID)
+    const result = yield* Effect.promise(() =>
+      language.doStream({
+        prompt: TestSessions.prompt("Remember the marker COPPER-OTTER. Reply only with that marker."),
+        headers: { [RequestKind.SESSION_HEADER]: sessionID, [RequestKind.HEADER]: "primary" },
+      }),
+    )
+    return yield* Effect.promise(() => TestSessions.collect(result.stream))
+  })
+
+  it.live("one provider lists each account's models and runs their chats in the account's folder", () =>
+    Effect.gen(function* () {
+      const store = yield* storage
+      yield* store.set("models", saved("haiku"))
+      yield* store.set("models/work", saved("haiku"))
+      yield* connect
+      yield* addWork()
+      const claude = FakeClaude.make(
+        [
+          FakeClaude.expectStartup(),
+          FakeClaude.expectTurn(),
+          FakeClaude.expectStartup(),
+          FakeClaude.expectTurn(),
+          FakeClaude.expectInterrupt(),
+          FakeClaude.expectInterrupt(),
+        ],
+        { probes: true },
+      )
+      const registry = yield* addPlugin(FakeIO.make({ claude }))
+      const providers = yield* Provider.Service
+      expect((yield* providers.available()).map((provider) => String(provider.id))).toEqual([ClaudeProvider.ID])
+      expect(yield* accounts).toEqual({ haiku: "Claude Agent", "@work/haiku": "Work" })
+      expect(find(yield* claudeModels, "@work/haiku").modelID).toBe(Model.ID.make("haiku"))
+
+      expect(TestSessions.text(yield* chat("haiku", "session-a"))).toBe("COPPER-OTTER")
+      expect(TestSessions.text(yield* chat("@work/haiku", "session-b"))).toBe("COPPER-OTTER")
+      const chats = claude.runs.filter((run) => run.args.includes("--include-partial-messages"))
+      expect(chats.map((run) => run.env.CLAUDE_CONFIG_DIR)).toEqual([undefined, workDir])
+      yield* registry.close()
+      claude.check()
+    }),
+  )
+
+  it.live("the small model is on the same account", () =>
+    Effect.gen(function* () {
+      const store = yield* storage
+      yield* store.set("models", saved("haiku"))
+      yield* store.set("models/work", saved("haiku"))
+      yield* connect
+      yield* addWork()
+      yield* addPlugin(FakeIO.make({ claude: FakeClaude.make([], { probes: true }) }))
+      const models = yield* Model.Service
+      for (const model of yield* claudeModels)
+        expect((yield* models.small(ClaudeProvider.ID, model.experimental?.account?.id))?.id).toBe(model.id)
+    }),
+  )
+
+  it.live("a usage limit is shown, and no other account is tried", () =>
+    Effect.gen(function* () {
+      const store = yield* storage
+      yield* store.set("models", saved("haiku"))
+      yield* store.set("models/work", saved("haiku"))
+      yield* connect
+      yield* addWork()
+      const claude = FakeClaude.make(
+        [FakeClaude.expectStartup(), FakeClaude.expectLimit(), FakeClaude.expectInterrupt()],
+        { probes: true },
+      )
+      const registry = yield* addPlugin(FakeIO.make({ claude }))
+      const parts = yield* chat("@work/haiku", "session-a")
+      expect(parts.some((part) => part.type === "error")).toBe(true)
+      const chats = claude.runs.filter((run) => run.args.includes("--include-partial-messages"))
+      expect(chats.map((run) => run.env.CLAUDE_CONFIG_DIR)).toEqual([workDir])
+      yield* registry.close()
+      claude.check()
+    }),
+  )
+
+  it.live("an account added while running appears, keeps its model IDs when renamed, and leaves alone", () =>
+    Effect.gen(function* () {
+      const credentials = yield* Credential.Service
+      const store = yield* storage
+      yield* store.set("models", saved("haiku"))
+      const personal = yield* connect
+      const claude = FakeClaude.make([], { probes: true })
+      yield* addPlugin(FakeIO.make({ claude }))
+      expect(yield* accounts).toEqual({ haiku: "Claude Agent" })
+
+      const added = yield* addWork({ configDir: "/logins/enterprise" })
+      yield* eventually(accounts, (models) => models["@work/sonnet"] === "Work")
+      expect(new Set(claude.runs.map((run) => run.env.CLAUDE_CONFIG_DIR))).toEqual(
+        new Set([path.resolve("/logins/enterprise")]),
+      )
+
+      yield* credentials.update(added.id, { label: "Enterprise" })
+      yield* credentials.update(personal.id, { label: "Personal" })
+      yield* eventually(accounts, (models) => models["@work/sonnet"] === "Enterprise" && models.haiku === "Personal")
+
+      yield* credentials.remove(added.id)
+      yield* eventually(accounts, (models) => Object.keys(models).join() === "haiku")
+      yield* eventually(store.get("models/work"), (models) => models === undefined)
+      expect(yield* store.get("models")).toEqual(saved("haiku"))
+    }),
+  )
+
+  it.live("removing the original account leaves only the other account's models", () =>
+    Effect.gen(function* () {
+      const store = yield* storage
+      yield* store.set("models", saved("haiku"))
+      yield* store.set("models/work", saved("haiku"))
+      const personal = yield* connect
+      yield* addWork()
+      yield* addPlugin(FakeIO.make({ claude: FakeClaude.make([], { probes: true }) }))
+      yield* (yield* Credential.Service).remove(personal.id)
+      yield* eventually(accounts, (models) => Object.keys(models).join() === "@work/haiku")
+    }),
+  )
+
+  it.live("a signed-out account reports its own folder and leaves the other account's status alone", () =>
+    Effect.gen(function* () {
+      const store = yield* storage
+      yield* store.set("models", saved("haiku"))
+      yield* connect
+      const work = yield* addWork()
+      const claude = FakeClaude.make([FakeClaude.expectStartup({ recording: "startup-logged-out" })])
+      yield* addPlugin(FakeIO.make({ claude }))
+      const list = yield* eventually(connections, (list) => list.some((item) => item.status !== undefined))
+      expect(list).toHaveLength(2)
+      for (const item of list) {
+        if (item.type !== "credential" || item.id !== work.id) {
+          expect(item.status).toBeUndefined()
+          continue
+        }
+        expect(item.experimental?.account).toBe("work")
+        expect(item.status?.message).toContain(workDir)
+      }
+      claude.check()
+    }),
+  )
+})
+
 describe("ClaudeAgentPlugin session hooks", () => {
   const hookEvent = (sessionID: Session.ID, agent = "build") => ({
     sessionID,
@@ -710,7 +887,9 @@ describe("ClaudeAgentPlugin session hooks", () => {
         SystemPart.make("PLUGIN-PART"),
       ]
       const context = yield* hooks.trigger("session", "context", event)
-      expect(context.options[ClaudeSystemPrompt.INSTRUCTIONS_OPTION]).toBe("SKILLS\n\nTEMPORARY\n\nENTRY\n\nPLUGIN-PART")
+      expect(context.options[ClaudeSystemPrompt.INSTRUCTIONS_OPTION]).toBe(
+        "SKILLS\n\nTEMPORARY\n\nENTRY\n\nPLUGIN-PART",
+      )
     }),
   )
 

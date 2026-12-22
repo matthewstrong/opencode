@@ -611,5 +611,9 @@
   "rune.sections.addTo": "添加到分组",
   "rune.sidebar.unsentDraft": "未发送的草稿",
   "rune.settings.appearance.row.screenReader.title": "屏幕阅读器",
-  "rune.settings.appearance.row.screenReader.description": "播报聊天状态并启用屏幕阅读器支持，或自动检测"
+  "rune.settings.appearance.row.screenReader.description": "播报聊天状态并启用屏幕阅读器支持，或自动检测",
+  "rune.claudeAccount.name.label": "账户名称",
+  "rune.claudeAccount.name.placeholder": "工作",
+  "rune.claudeAccount.name.description": "为此 Claude 账户命名。名称会显示在其每个模型旁边。",
+  "rune.claudeAccount.description": "在终端中运行此命令并使用此账户登录。其登录信息单独保存，因此您的其他账户会保持登录状态。"
 }

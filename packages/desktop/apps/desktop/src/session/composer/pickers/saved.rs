@@ -19,8 +19,9 @@ const KEY: &str = "rune.model-selection";
 /// An entry is about 200 bytes; a boot record's value should stay far under 64 KiB.
 const LIMIT: usize = 64;
 
-/// At launch: what each session kept.
+/// At launch: what each session and project kept.
 pub(crate) fn restore(s: &mut App) {
+    super::project_model::restore(s);
     let Some(raw) = crate::storage::text(GLOBAL, KEY) else { return };
     s.composer_ext.pickers.restore_json_str(&raw);
 }

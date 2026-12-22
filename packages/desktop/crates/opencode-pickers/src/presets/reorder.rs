@@ -7,6 +7,7 @@ use rune::{Drag, Phase, Tx};
 
 use super::Preset;
 use super::actions::{highlight_row, ops};
+use super::state::model_account_str;
 use crate::PickerHost;
 
 pub(super) const ROW_H: f32 = 31.0;
@@ -14,7 +15,8 @@ pub(super) const FIRST_HEADING_H: f32 = 31.0;
 pub(super) const EDGE: f32 = 22.0;
 const SLOP: f32 = 4.0;
 
-/// Visible favorites in saved order. Hidden entries keep their slots when these move.
+/// The favorites the menu lists, in saved order. Hidden entries, and other accounts' favorites,
+/// keep their slots when these move.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Group {
     slots: Vec<(usize, Preset)>,
@@ -24,8 +26,10 @@ pub(super) struct Group {
 impl Group {
     #[inline(never)]
     fn read(s: &dyn ops::PresetOps, index: usize) -> Option<Self> {
+        let pk = s.pickers();
         let slots: Vec<_> = ops::valid_presets(s)
             .into_iter()
+            .filter(|e| model_account_str(pk, e.model) == pk.folds.home())
             .map(|e| (e.index, e.preset))
             .collect();
         let from = slots.iter().position(|(i, _)| *i == index)?;

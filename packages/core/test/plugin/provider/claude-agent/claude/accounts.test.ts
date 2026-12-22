@@ -17,31 +17,6 @@ const c = path.resolve("/accounts/c")
 const pool = { configDir: [a, b, c] }
 const resetsAt = 1792800000
 
-// A recorded failed turn, rewritten into the messages Claude Code sends when a subscription limit refuses it.
-function limitTurn() {
-  const turn = FakeClaude.expectTurn({ recording: "api-error" })
-  const replies: SDKMessage[] = []
-  for (const message of turn.replies as SDKMessage[]) {
-    if (message.type === "assistant" && message.error) {
-      replies.push({
-        type: "rate_limit_event",
-        uuid: crypto.randomUUID(),
-        session_id: message.session_id,
-        rate_limit_info: { status: "rejected", rateLimitType: "seven_day", resetsAt },
-      })
-      replies.push({ ...message, error: "rate_limit" as const })
-      continue
-    }
-    if (message.type === "result" && message.subtype === "success") {
-      const result = "You've hit your weekly limit · resets Mon 12:00am"
-      replies.push({ ...message, is_error: true, result, api_error_status: 429 })
-      continue
-    }
-    replies.push(message)
-  }
-  return { ...turn, replies }
-}
-
 // A normal reply whose turn still ends at a limit, after the text was shown.
 function limitAfterText() {
   const turn = FakeClaude.expectTurn()
@@ -75,7 +50,7 @@ describe("Claude accounts", () => {
     Effect.gen(function* () {
       const claude = FakeClaude.make([
         FakeClaude.expectStartup(),
-        limitTurn(),
+        FakeClaude.expectLimit(resetsAt),
         FakeClaude.expectInterrupt(),
         FakeClaude.expectStartup(),
         FakeClaude.expectTurn(),
@@ -101,7 +76,7 @@ describe("Claude accounts", () => {
     Effect.gen(function* () {
       const claude = FakeClaude.make([
         FakeClaude.expectStartup(),
-        limitTurn(),
+        FakeClaude.expectLimit(resetsAt),
         FakeClaude.expectInterrupt(),
         FakeClaude.expectStartup(),
         FakeClaude.expectTurn(),
@@ -132,7 +107,7 @@ describe("Claude accounts", () => {
         FakeClaude.expectStartup(),
         FakeClaude.expectTurn(),
         FakeClaude.expectStartup(),
-        limitTurn(),
+        FakeClaude.expectLimit(resetsAt),
         FakeClaude.expectInterrupt(),
         FakeClaude.expectStartup(),
         FakeClaude.expectTurn(),
@@ -162,7 +137,7 @@ describe("Claude accounts", () => {
       const claude = FakeClaude.make([
         FakeClaude.expectStartup(),
         limitAfterText(),
-        limitTurn(),
+        FakeClaude.expectLimit(resetsAt),
         FakeClaude.expectInterrupt(),
         FakeClaude.expectStartup(),
         FakeClaude.expectTurn({ index: 1 }),
@@ -188,10 +163,10 @@ describe("Claude accounts", () => {
       const claude = FakeClaude.make([
         FakeClaude.expectStartup(),
         FakeClaude.expectTurn(),
-        limitTurn(),
+        FakeClaude.expectLimit(resetsAt),
         FakeClaude.expectInterrupt(),
         FakeClaude.expectStartup(),
-        limitTurn(),
+        FakeClaude.expectLimit(resetsAt),
         FakeClaude.expectInterrupt(),
         FakeClaude.expectStartup(),
         FakeClaude.expectTurn({ index: 1 }),
@@ -221,7 +196,7 @@ describe("Claude accounts", () => {
     Effect.gen(function* () {
       const claude = FakeClaude.make([
         FakeClaude.expectStartup(),
-        limitTurn(),
+        FakeClaude.expectLimit(resetsAt),
         FakeClaude.expectInterrupt(),
         FakeClaude.expectStartup(),
         FakeClaude.expectTurn({ recording: "api-error" }),
@@ -256,7 +231,11 @@ describe("Claude accounts", () => {
 
   it.effect("a model with one configDir is pinned to it, even when it is refused", () =>
     Effect.gen(function* () {
-      const claude = FakeClaude.make([FakeClaude.expectStartup(), limitTurn(), FakeClaude.expectInterrupt()])
+      const claude = FakeClaude.make([
+        FakeClaude.expectStartup(),
+        FakeClaude.expectLimit(resetsAt),
+        FakeClaude.expectInterrupt(),
+      ])
       const test = yield* TestSessions.start(claude, TestSessions.storage(), pool)
       const folder = path.resolve("/accounts/work")
       const work = yield* TestSessions.rotating(test.accounts, { configDir: folder })
@@ -271,7 +250,11 @@ describe("Claude accounts", () => {
 
   it.effect("an API key in settings skips rotation", () =>
     Effect.gen(function* () {
-      const claude = FakeClaude.make([FakeClaude.expectStartup(), limitTurn(), FakeClaude.expectInterrupt()])
+      const claude = FakeClaude.make([
+        FakeClaude.expectStartup(),
+        FakeClaude.expectLimit(resetsAt),
+        FakeClaude.expectInterrupt(),
+      ])
       const test = yield* TestSessions.start(claude, TestSessions.storage(), pool)
       const keyed = yield* TestSessions.rotating(test.accounts, { ...pool, apiKey: "sk-test" })
       const parts = yield* TestSessions.reply(keyed, first, "session-key")
@@ -287,7 +270,7 @@ describe("Claude accounts", () => {
     Effect.gen(function* () {
       const claude = FakeClaude.make([
         FakeClaude.expectStartup(),
-        limitTurn(),
+        FakeClaude.expectLimit(resetsAt),
         FakeClaude.expectInterrupt(),
         FakeClaude.expectStartup(),
         FakeClaude.expectTurn(),

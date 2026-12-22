@@ -400,5 +400,9 @@
   "rune.sections.addTo": "Bölüme ekle",
   "rune.sidebar.unsentDraft": "Gönderilmemiş taslak",
   "rune.settings.appearance.row.screenReader.title": "Ekran okuyucu",
-  "rune.settings.appearance.row.screenReader.description": "Sohbet durumunu duyurun ve ekran okuyucu desteğini etkinleştirin veya otomatik algılayın"
+  "rune.settings.appearance.row.screenReader.description": "Sohbet durumunu duyurun ve ekran okuyucu desteğini etkinleştirin veya otomatik algılayın",
+  "rune.claudeAccount.name.label": "Hesap adı",
+  "rune.claudeAccount.name.placeholder": "İş",
+  "rune.claudeAccount.name.description": "Bu Claude hesabına bir ad verin. Ad, hesabın her modelinin yanında görünür.",
+  "rune.claudeAccount.description": "Bu komutu bir terminalde çalıştırın ve bu hesapla oturum açın. Oturum ayrı saklanır, böylece diğer hesaplarınız açık kalır."
 }

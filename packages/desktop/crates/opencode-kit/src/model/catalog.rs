@@ -319,6 +319,17 @@ impl<'a> IntoIterator for &'a ModelVariants {
     }
 }
 
+/// The provider whose logins are all in use at once. An added login's models are `@<account>/<id>`.
+pub const CLAUDE_AGENT: &str = "claude-agent";
+
+/// The added Claude login a model `id` of `provider` runs on.
+pub fn claude_account<'a>(provider: &str, id: &'a str) -> Option<&'a str> {
+    if provider != CLAUDE_AGENT {
+        return None;
+    }
+    id.strip_prefix('@')?.split_once('/').map(|(account, _)| account)
+}
+
 /// One selectable model from `/api/provider` (`64 B` on 64-bit targets).
 ///
 /// Stores `"{provider}:{id}"` once in `key` alongside its `colon` split offset (`< u16::MAX` is
@@ -409,6 +420,14 @@ impl Model {
             &self.key[c + 1..]
         } else {
             self.key.split_once(':').map_or(self.key.as_ref(), |(_, id)| id)
+        }
+    }
+
+    /// What the model runs on: its provider's id, or `claude-agent:@<account>` on an added Claude login.
+    pub fn account_id(&self) -> &str {
+        match claude_account(self.provider(), self.id()) {
+            Some(account) => &self.key[..CLAUDE_AGENT.len() + 2 + account.len()],
+            None => self.provider(),
         }
     }
 

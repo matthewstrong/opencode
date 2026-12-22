@@ -206,7 +206,7 @@ fn entry_form<H: ConnectHost + 'static>(
 }
 
 #[inline(never)]
-fn build_entry_form_layout(p: &Pal, label: String, field: El, error: Option<String>, leading_action: Option<El>, cont: El) -> El {
+pub(super) fn build_entry_form_layout(p: &Pal, label: String, field: El, error: Option<String>, leading_action: Option<El>, cont: El) -> El {
     let mut form = col()
         .key("connect-entry-form")
         .w_full()

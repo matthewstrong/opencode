@@ -472,11 +472,18 @@ map_visitor!('de, WirePromotionObj, WirePromotionObj(None), |map| {
 });
 
 #[derive(Default)]
-struct WireExperimental { default_variant: Option<String>, speed: Option<Option<ModelSpeed>>, promotion: Option<Option<ModelPromotion>> }
+struct WireExperimental { default_variant: Option<String>, speed: Option<Option<ModelSpeed>>, promotion: Option<Option<ModelPromotion>>, account: Option<String> }
 map_fields!('de, WireExperimental, |map, out| {
     "defaultVariant" => out.default_variant = map.next_value::<Atom<'de>>()?.into_string(),
     "speed" => out.speed = map.next_value::<WireSpeedObj>()?.0,
     "promotion" => out.promotion = map.next_value::<WirePromotionObj>()?.0,
+    "account" => out.account = map.next_value::<WireAccount>()?.label,
+});
+
+#[derive(Default)]
+struct WireAccount { label: Option<String> }
+map_fields!('de, WireAccount, |map, out| {
+    "label" => out.label = map.next_value::<Atom<'de>>()?.into_string(),
 });
 
 #[derive(Default)]
@@ -500,6 +507,8 @@ struct WireModel {
     exp_promotion: Option<Option<ModelPromotion>>,
     top_promotion: Option<Option<ModelPromotion>>,
     family: Option<String>,
+    /// Its account's name, where the provider has several in use.
+    account: Option<String>,
 }
 
 struct WireModelSeed(bool);
@@ -536,6 +545,7 @@ impl<'de> de::DeserializeSeed<'de> for WireModelSeed {
                             m.default_variant = exp.default_variant;
                             m.exp_speed = exp.speed;
                             m.exp_promotion = exp.promotion;
+                            m.account = exp.account;
                         }
                         "speed" => m.top_speed = map.next_value::<WireSpeedObj>()?.0,
                         "promotion" => m.top_promotion = map.next_value::<WirePromotionObj>()?.0,
@@ -637,7 +647,7 @@ impl<'de> Visitor<'de> for ModelsVisitor<'_> {
                         let raw_name = entry.name.as_deref().unwrap_or("");
                         let latest = raw_name.contains("(latest)");
                         let name: Box<str> = if latest { raw_name.replace("(latest)", "").trim().into() } else { raw_name.trim().into() };
-                        let group = intern_group(&mut groups, names.get(provider).map_or(provider, String::as_str));
+                        let group = intern_group(&mut groups, entry.account.as_deref().or(names.get(provider).map(String::as_str)).unwrap_or(provider));
                         let variants = Model::intern_variants(&mut variant_pool, entry.variants);
                         let model = Model::new(provider, id, group, name)
                             .with_variants(variants)

@@ -133,4 +133,5 @@ fn commit_ops(host: &mut dyn ops::HostOps, mut selected: Selection, kind: Kind) 
         && !pk.last_switched.get(&session).is_some_and(|last| !same_model(last, &selected.model));
     if matches_server { pk.selections.remove(&session); } else { pk.selections.insert(session.clone(), selected); }
     host.picker_changed(&session);
+    if matches!(kind, Kind::Model | Kind::Speed) { host.picker_model_picked(); }
 }

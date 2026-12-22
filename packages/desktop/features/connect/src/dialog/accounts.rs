@@ -4,7 +4,9 @@
 use super::connect::connect_transition;
 #[cfg(not(target_arch = "wasm32"))]
 use super::{after_accounts, with_step};
-use super::{AccountAction, CLAUDE, ClaudePhase, Dialog, Effect, Event, Provider, ReturnTo, Step, Transition};
+use opencode_ui::claude_accounts;
+
+use super::{AccountAction, ClaudePhase, Dialog, Effect, Event, Provider, ReturnTo, Step, Transition};
 #[cfg(target_arch = "wasm32")]
 use crate::accounts_split::AccountsCoreOps;
 #[cfg(not(target_arch = "wasm32"))]
@@ -120,13 +122,14 @@ fn account_with(d: &Dialog, p: &Provider, action: &AccountAction, connect: &Conn
         }
         Event::RemoveConfirmed(id) if *action == AccountAction::Confirming(id.clone()) => remove(id),
         Event::RemoveRequested(id) if *action == AccountAction::Idle => remove(id),
+        Event::ClaudeOpened { account } => {
+            let step = Step::Claude { back: ReturnTo::Accounts, phase: ClaudePhase::Idle, account, name: None, connect: (ops.clone_conn)(connect) };
+            ((ops.with_step)(d, p, step), vec![])
+        }
         Event::AccountAdd => {
-            if p.id == CLAUDE {
-                let step = Step::Claude {
-                    back: ReturnTo::Accounts,
-                    phase: ClaudePhase::Idle,
-                    connect: (ops.clone_conn)(connect),
-                };
+            // Claude's logins are all in use at once, so another one starts with its name.
+            if p.id == claude_accounts::PROVIDER {
+                let step = Step::ClaudeName { connect: (ops.clone_conn)(connect) };
                 return ((ops.with_step)(d, p, step), vec![]);
             }
             let methods = (ops.method_count)(connect);

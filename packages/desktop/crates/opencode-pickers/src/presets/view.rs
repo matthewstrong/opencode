@@ -100,6 +100,13 @@ pub(crate) fn full_provider<'a>(pk: &'a Pickers, sel: &'a ModelRef) -> Option<&'
     if sel.provider.is_empty() || sel.id.is_empty() {
         return None;
     }
+    // Claude's logins are all in use, so the account names the one this runs on.
+    if sel.provider == opencode_kit::model::CLAUDE_AGENT {
+        let listed = pk.catalog.models.find_ref(&sel.provider, &sel.id).map(|m| m.group.as_ref()).filter(|name| !name.is_empty());
+        if let Some(account) = listed.or_else(|| opencode_kit::model::claude_account(&sel.provider, &sel.id)) {
+            return Some(account);
+        }
+    }
     // A restored selection may precede either catalog.
     Some(pk.catalog.providers.get(&sel.provider).map(String::as_str)
         .or_else(|| pk.catalog.models.find_ref(&sel.provider, &sel.id).map(|m| m.group.as_ref()))
@@ -380,7 +387,10 @@ fn layer_inner(
             SpeedMenu::Open(index) if !active_speeds.is_empty() => super::ordered_speeds(&active_speeds)
                 .get(index)
                 .map(|speed| super::tune::option_key(speed.as_deref())),
-            _ => active.map(|r| format!("model-presets-row-{}", r.id)),
+            _ => active.map(|r| format!("model-presets-row-{}", r.id)).or_else(|| {
+                let lit = &pk.preset_menu.active;
+                crate::groups::folded_group(lit).map(|_| lit.clone())
+            }),
         };
         let search_bar = ops.search_header(p, active_desc.unwrap_or_default());
         let list_body = ops.list_section(

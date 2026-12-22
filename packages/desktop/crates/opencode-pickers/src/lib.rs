@@ -20,6 +20,8 @@ pub mod effort;
 pub mod flyout;
 pub mod go_badge;
 pub mod go_meter;
+pub mod groups;
+mod project_default;
 mod host;
 pub mod hover;
 mod items_cache;
@@ -120,7 +122,7 @@ pub struct Item {
     pub group: String,
     /// What the header says where that differs from the identity: a provider's name.
     pub heading: String,
-    /// Faint after the label: a model's provider in Favorites and Recent.
+    /// Faint after the label: a model's provider, which names the account it runs on.
     pub note: String,
     pub free: bool,
     pub latest: bool,
@@ -192,6 +194,8 @@ pub struct PickersState {
     /// The model each agent last had, by session ("draft" for a new one) then agent, so
     /// switching back to an agent brings its model back ([`choices`]).
     pub(crate) choices: HashMap<String, HashMap<String, Choice>>,
+    /// The model each project last used, which its new sessions start with ([`project_default`]).
+    pub(crate) project_models: HashMap<String, ModelRef>,
 
     /// Efforts chosen with ← → on a model's row in the open list, which picking it applies
     /// (Desktop's staged variant). Opening the list clears them.
@@ -204,8 +208,8 @@ pub struct PickersState {
     pub presets_store: ModelPresetsStore,
     /// Manage models, while it's open.
     pub manage: Option<manage::Manage>,
-    /// Provider groups folded shut in the narrow/mobile model picker drawer (cleared on close).
-    pub collapsed_providers: HashSet<String>,
+    /// Which account groups of the model list are open (cleared on close).
+    pub folds: groups::Folds,
     /// Memoized model-picker items (`Rc<[Item]>`), cleared on close so zero bytes stay retained.
     pub(crate) items_cache: items_cache::ModelItemsCache,
 }
@@ -374,8 +378,7 @@ impl Pickers {
         let search = Tracked::untracked(&self.search);
         matches!(st.menu, menu::State::Closed)
             && st.provider_filter.is_none()
-            && st.collapsed_providers.is_empty()
-            && st.collapsed_providers.capacity() == 0
+            && st.folds.is_clear()
             && !st.header_menu.is_open()
             && !search.focused
             && !search.is_composing()
@@ -747,6 +750,10 @@ fn intern_model_groups(models: &mut [Model], names: &HashMap<String, String>) {
     let mut cache: HashMap<String, opencode_kit::model::ModelGroupName> =
         HashMap::with_capacity(names.len().max(8));
     for m in models {
+        // A Claude model is labeled with its account, which the model list names.
+        if m.provider() == opencode_kit::model::CLAUDE_AGENT && !m.group.is_empty() && *m.group != *m.provider() {
+            continue;
+        }
         let label = names.get(m.provider()).map_or(m.provider(), String::as_str);
         m.group = intern_group(&mut cache, label);
     }

@@ -24,7 +24,7 @@ use rune::{ColorSpan, El, Icon, Span, Spring, Transition, Tx, col, el, icon, ric
 use rune_theme_opencode::icons as ic;
 use rustc_hash::FxHasher;
 
-use super::{FAVORITES, FREE, Item, Kind, ModelAction, PickerHost, WorkspaceRole, flyout, hover, workspace};
+use super::{FAVORITES, FREE, Item, Kind, ModelAction, PickerHost, Pickers, WorkspaceRole, flyout, groups, hover, workspace};
 
 /// `<Dialog size="large" fit>` (`select-dialog.tsx`): the large size, 32 short of a narrower window
 /// and 96 short of a shorter one (the scrim's padding). It fits its rows up to the size's
@@ -34,6 +34,8 @@ const SIZE: opencode_ui::dialog::DialogSize = opencode_ui::dialog::DialogSize::L
 const EMPTY_H: f32 = 120.0;
 /// `model-dialog-variant`: the lit row's effort is at most 120 wide.
 const VARIANT_W: f32 = 120.0;
+/// The provider after a model's name is at most 180 wide.
+const NOTE_W: f32 = 180.0;
 /// The favorite star after a model's name: smaller than the 16 pt slot, so it sits at the
 /// name's cap height rather than over it.
 const STAR: f32 = 12.0;
@@ -105,6 +107,7 @@ mod dialog_ops {
         fn wire_dialog(&self, dialog: El) -> El;
         fn list(&self, p: &Pal) -> El;
         fn wire_model_row(&self, row: El, key: &str) -> El;
+        fn wire_fold(&self, header: El, group: String) -> El;
     }
 
     const _: Option<&dyn DialogOps> = None;
@@ -139,6 +142,14 @@ mod dialog_ops {
             let row = row.on_press(move |s: &mut S, tx: &mut Tx| s.choose_picker_tx(&pick, tx));
             hover::row::<S>(row, key).children(flyout::anchor(self, key))
         }
+        fn wire_fold(&self, header: El, group: String) -> El {
+            header.on_press(move |s: &mut S, tx: &mut Tx| {
+                tx.instant();
+                // The flyout's row may be about to fold away.
+                hover::ModelHover::flyout_event(s, hover::machine::Event::Keyboard { id: None }, tx);
+                s.pickers_mut().folds.toggle(&group);
+            })
+        }
     }
 }
 
@@ -150,7 +161,7 @@ fn dialog_inner(s: &dyn dialog_ops::DialogOps, p: &Pal, has_flyout: bool) -> El 
     let flyout_active = has_flyout && s.flyout_active();
     let preedit = (flyout_active && !pk.search.focused).then(|| pk.hover.ime_preedit()).flatten();
     let active_desc = (!flyout_active)
-        .then(|| s.picker_active().map(|k| format!("option-{k}")))
+        .then(|| s.picker_active().map(|k| if groups::folded_group(&k).is_some() { k } else { format!("option-{k}") }))
         .flatten();
     let placeholder = if preedit.is_some() { "" } else { opencode_i18n::t!("dialog.model.search.placeholder") };
     let mut field = pop::search_field(p, "picker-search", &pk.search, placeholder)
@@ -231,15 +242,17 @@ fn dialog<S: PickerHost>(s: &S, p: &Pal, has_flyout: bool) -> El {
 
 /// Exact total height of `items` under `stuck_headers`, used to clamp stale scroll windows when
 /// filtering shrinks the list before the scroll reset commits.
-fn exact_list_height(items: &[Item], has_ws_header: bool) -> f32 {
+fn exact_list_height(pk: &Pickers, items: &[Item], has_ws_header: bool) -> f32 {
     if items.is_empty() {
         return LIST.inset + EMPTY_H;
     }
     let mut h = LIST.inset;
     let mut count = 0usize;
     let mut group = "";
+    let mut open = true;
     for item in items {
         if item.group != group {
+            open = groups::group_open(pk, &item.group);
             let content_h = if has_ws_header && item.workspace == Some(WorkspaceRole::Lead) {
                 workspace::lead_header_height(item)
             } else {
@@ -248,6 +261,9 @@ fn exact_list_height(items: &[Item], has_ws_header: bool) -> f32 {
             h += LIST.head + content_h + if count == 0 { 0.0 } else { LIST.row_gap };
             count += 1;
             group = &item.group;
+        }
+        if !open {
+            continue;
         }
         h += LIST.row_h + if count == 0 { 0.0 } else { LIST.row_gap };
         count += 1;
@@ -264,7 +280,7 @@ fn list<S: PickerHost>(s: &S, p: &Pal) -> El {
     let ws_header = s.picker_workspace_header();
     let flyout_model = pk.hover.flyout_model();
     let max_vp_h = (SIZE.height(f32::INFINITY) - (pop::SEARCH_H + 2.0 * LIST.inset + 1.0)).max(240.0);
-    let total_h = exact_list_height(&items, ws_header.is_some());
+    let total_h = exact_list_height(pk, &items, ws_header.is_some());
     let mut list = pop::List::new("picker-options", LIST)
         .role("listbox")
         .label(opencode_i18n::t!("dialog.model.select.title"))
@@ -273,22 +289,36 @@ fn list<S: PickerHost>(s: &S, p: &Pal) -> El {
         list = list.windowed(window);
     }
     let mut group = "";
+    let mut open = true;
     for item in &items {
         let mut is_first_in_group = false;
         if item.group != group {
             let heading = if item.heading.is_empty() { item.group.as_str() } else { item.heading.as_str() };
             let key = format!("group-{}", item.group);
+            open = groups::group_open(pk, &item.group);
+            let lit = active.as_deref().and_then(groups::folded_group) == Some(item.group.as_str());
+            let fold = |label: &str| {
+                let header = groups::header(p, &item.group, label, pop::HEADER, p.faint, open, lit);
+                dialog_ops::DialogOps::wire_fold(s, header, item.group.clone())
+            };
+            let foldable = groups::foldable(pk, &item.group);
             if item.workspace == Some(WorkspaceRole::Lead)
                 && let Some(info) = ws_header.as_ref()
             {
-                let first_row_key = Some(format!("option-{}", item.key));
+                let first_row_key = open.then(|| format!("option-{}", item.key));
+                let title = foldable.then(|| fold(opencode_i18n::t!("provider.connect.opencode.name")));
                 let h = workspace::lead_header_height(item);
-                list.custom_header(p, key, workspace::lead_header(s, p, info, item, first_row_key), h);
+                list.custom_header(p, key, workspace::lead_header(s, p, info, item, title, first_row_key), h);
+            } else if foldable {
+                list.custom_header(p, key, fold(heading), pop::HEADER_H);
             } else {
                 list.header(p, key, heading);
             }
             group = &item.group;
             is_first_in_group = true;
+        }
+        if !open {
+            continue;
         }
         let lit = active.as_deref() == Some(item.key.as_str());
         let has_flyout = flyout_model == Some(item.key.as_str());
@@ -364,9 +394,10 @@ fn model_row_inner(s: &dyn dialog_ops::DialogOps, p: &Pal, item: &Item, inputs: 
     // The Free group's header already says so (`select-dialog.tsx:1136`).
     let show_free_badge = item.free && item.group != FREE;
     let words = row().key("name").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y()
-        .child(name.key("label").font(UI).color(p.text).shrink().truncate())
+        // The account outlasts the name in a tight row: two accounts can serve one model.
+        .child(name.key("label").font(UI).color(p.text).shrink_by(1000.0).min_w(0.0).truncate())
         .children(starred.then(|| favorite_star(p)))
-        .children((!item.note.is_empty()).then(|| text(&item.note).key("note").font(UI).color(p.faint).shrink().truncate()))
+        .children((!item.note.is_empty()).then(|| text(&item.note).key("note").font(UI).color(p.faint).max_w(NOTE_W).shrink().truncate()))
         .children(show_free_badge.then(|| pop::badge(p, opencode_i18n::t!("model.tag.free"))))
         .children(item.latest.then(|| pop::badge(p, opencode_i18n::t!("model.tag.latest"))));
     let variant = effort.as_ref().map(|label| {
@@ -421,7 +452,7 @@ fn model_row_inner(s: &dyn dialog_ops::DialogOps, p: &Pal, item: &Item, inputs: 
 }
 
 /// A model's row (`select-dialog.tsx:911-979`, `select-dialog.css:177-218`): its check slot, its
-/// name with the query marked, its provider after it in Favorites and Recent, Free and Latest,
+/// name with the query marked, its provider after it, Free and Latest,
 /// and on the lit row the effort it would run with and a chevron. A press picks it.
 fn model_row<S: PickerHost>(s: &S, p: &Pal, item: &Item, inputs: ModelRowInputs) -> El {
     model_row_inner(s, p, item, inputs)

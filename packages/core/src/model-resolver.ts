@@ -588,6 +588,16 @@ export const layer = Layer.effect(
       loadPackage: (specifier) => Provider.loadPackage(specifier, npm),
       loadAISDK: (model) => aisdk.model(model),
     }
+    // A model that belongs to an account runs on that account's sign-in, whichever one is selected.
+    const connectionFor = Effect.fnUntraced(function* (id: Integration.ID, account: string | undefined) {
+      const own =
+        account === undefined
+          ? undefined
+          : (yield* integrations.get(id))?.connections.find(
+              (item) => item.type === "credential" && item.experimental?.account === account,
+            )
+      return own ?? (yield* integrations.connection.active(id))
+    })
     const prepare = Effect.fn("ModelResolver.prepare")(function* (selected: Info, variant?: VariantID) {
       const provider = yield* providers.get(selected.providerID)
       // Read on every resolve, not when config loads, so each request carries the identity's current token.
@@ -598,7 +608,10 @@ export const layer = Layer.effect(
       const token = named === undefined ? undefined : yield* authorized(identities.token(named))
       const connection =
         token === undefined
-          ? yield* integrations.connection.active(provider?.integrationID ?? Integration.ID.make(selected.providerID))
+          ? yield* connectionFor(
+              provider?.integrationID ?? Integration.ID.make(selected.providerID),
+              selected.experimental?.account?.id,
+            )
           : undefined
       const credential = connection ? yield* integrations.connection.resolve(connection) : undefined
       const selectedVariant = yield* withVariant(selected, variant)

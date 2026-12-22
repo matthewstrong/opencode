@@ -103,17 +103,12 @@ pub enum Heading<'a> {
     Account(&'a str),
 }
 
-impl Heading<'_> {
-    // Console and Free describe who pays, not which provider serves a model.
-    pub(super) fn names_provider(self) -> bool {
-        matches!(self, Self::Account(id) if !matches!(id, "console" | "free"))
-    }
-}
-
 pub enum Entry<'a> {
     Section {
         heading: Heading<'a>,
         label: String,
+        /// Whether the section's rows show; none when it can't fold. A shut one holds no rows.
+        open: Option<bool>,
         rows: Vec<Row<'a>>,
     },
     Found {
@@ -147,18 +142,18 @@ pub fn integration_of<'a>(pk: &'a Pickers, m: &Model) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-pub(super) fn model_account_str<'a>(pk: &Pickers, m: &'a Model) -> &'a str {
-    account_of_str(m.provider(), integration_of(pk, m), m.free())
+pub(crate) fn model_account_str<'a>(pk: &Pickers, m: &'a Model) -> &'a str {
+    account_of_str(m.account_id(), integration_of(pk, m), m.free())
 }
 
-/// Account key (`"go"`, `"console"`, `"free"`, or provider id) for a catalog model.
+/// Account key (`"go"`, `"console"`, `"free"`, the provider id, or a Claude account) for a catalog model.
 pub fn model_account(pk: &Pickers, m: &Model) -> String {
     model_account_str(pk, m).to_owned()
 }
 
 /// Account heading label for a catalog model.
 pub fn model_account_name(pk: &Pickers, m: &Model) -> String {
-    account_name(m.provider(), &m.group, integration_of(pk, m), m.free())
+    account_name(m.provider(), &crate::groups::heading(m), integration_of(pk, m), m.free())
 }
 
 /// Visible non-speed catalog models.
@@ -433,6 +428,7 @@ pub(super) fn group_rows<'a>(pk: &Pickers, rows: Vec<Row<'a>>) -> Vec<Entry<'a>>
         Some(Entry::Section {
             heading: Heading::Account(model_account_str(pk, model)),
             label: model_account_name(pk, model),
+            open: None,
             rows,
         })
     }).collect()
@@ -689,7 +685,9 @@ pub(super) fn entries_inner<'a>(
             )
         };
         let speed_count = hits.iter().filter(|r| r.preset.speed.is_some()).count();
-        let rows = group_rows(pk, hits);
+        let mut rows = group_rows(pk, hits);
+        // Enter takes the first result, which must not switch accounts when this one has the model.
+        rows.sort_by_key(|e| !matches!(e, Entry::Section { heading: Heading::Account(id), .. } if *id == pk.folds.home()));
         if let Some(ids) = asked_speeds {
             let mut out = vec![Entry::Found {
                 speed: ids[0].to_owned(),
@@ -733,6 +731,10 @@ pub fn rows<S: PickerHost>(s: &S) -> Vec<Row<'_>> {
 
 #[inline(never)]
 pub(super) fn active_row_in<'a, 'b>(entries: &'a [Entry<'b>], wanted: &str) -> Option<&'a Row<'b>> {
+    // A lit group header is no row: it has no model to run or tune.
+    if crate::groups::folded_group(wanted).is_some() {
+        return None;
+    }
     let mut rows = entries.iter().flat_map(Entry::rows);
     let first = rows.next()?;
     if first.id == wanted || wanted.is_empty() {

@@ -34,13 +34,13 @@ pub(super) fn connect_transition(d: &Dialog, p: &Provider, step: &Step, (next, e
     }
     let notify = [out, vec![Effect::Connected(p.id.clone())]].concat();
     let back = if matches!(step, Step::Accounts { .. }) { ReturnTo::Picker } else { step.back() };
-    if let Step::Claude { phase, .. } = step {
+    if let Step::Claude { phase, account, name, .. } = step {
         // Each connect saves a new account, so the ones this check replaces go.
         let (check, replacing) = match phase {
             ClaudePhase::Starting { check, replacing } => (*check, replacing.clone()),
             _ => (d.attempt + 1, vec![]),
         };
-        let step = Step::Claude { back, phase: ClaudePhase::Checking { check }, connect: next };
+        let step = Step::Claude { back, phase: ClaudePhase::Checking { check }, account: account.clone(), name: name.clone(), connect: next };
         let dialog = Dialog { attempt: d.attempt.max(check), ..with_step(d, p, step) };
         let replace = if replacing.is_empty() { vec![] } else { vec![Effect::ClaudeReplace(replacing)] };
         return (dialog, [notify, replace, vec![Effect::ClaudeTimer { session: d.session, check }]].concat());

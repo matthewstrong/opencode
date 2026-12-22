@@ -23,13 +23,22 @@ pub fn frame(d: &Dialog) -> Frame {
     }
 }
 
+/// Why the last check of `claude` didn't finish, beyond a problem the server reports.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClaudeTrouble {
+    None,
+    TimedOut,
+    Save(String),
+}
+
 /// What a provider step's body shows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body {
     Picker,
     Models,
     Accounts { can_add: bool, identity: Option<String> },
-    Claude { checking: bool, can_check: bool, timed_out: bool },
+    Claude { checking: bool, can_check: bool, trouble: ClaudeTrouble },
+    ClaudeName,
     NoModels { pending: bool, refreshing: bool },
     ConsoleSignIn { copied: Option<bool> },
     /// OpenCode's first screen: the account sign-in, with its API key as the way out (`dialog-machine.ts`, `opencode#66850`).
@@ -53,8 +62,13 @@ pub fn body(d: &Dialog) -> Body {
         Step::Claude { phase, connect, .. } => Body::Claude {
             checking: claude_checking(phase, connect),
             can_check: !matches!(connect, Conn::Loading { .. }),
-            timed_out: matches!(phase, ClaudePhase::TimedOut { .. }),
+            trouble: match phase {
+                ClaudePhase::TimedOut { .. } => ClaudeTrouble::TimedOut,
+                ClaudePhase::SaveFailed(error) => ClaudeTrouble::Save(error.clone()),
+                _ => ClaudeTrouble::None,
+            },
         },
+        Step::ClaudeName { .. } => Body::ClaudeName,
         Step::NoModels { pending, connect, .. } => Body::NoModels { pending: *pending, refreshing: matches!(connect, Conn::Refreshing(..)) },
         Step::Connect { copied, connect, .. } => {
             let screen = conn::screen(connect);

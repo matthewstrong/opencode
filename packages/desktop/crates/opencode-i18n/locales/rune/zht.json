@@ -400,5 +400,9 @@
   "rune.sections.addTo": "新增至區段",
   "rune.sidebar.unsentDraft": "未傳送的草稿",
   "rune.settings.appearance.row.screenReader.title": "螢幕閱讀器",
-  "rune.settings.appearance.row.screenReader.description": "播報聊天狀態並啟用螢幕閱讀器支援，或自動偵測"
+  "rune.settings.appearance.row.screenReader.description": "播報聊天狀態並啟用螢幕閱讀器支援，或自動偵測",
+  "rune.claudeAccount.name.label": "帳戶名稱",
+  "rune.claudeAccount.name.placeholder": "工作",
+  "rune.claudeAccount.name.description": "為此 Claude 帳戶命名。名稱會顯示在其每個模型旁邊。",
+  "rune.claudeAccount.description": "在終端機中執行此指令並使用此帳戶登入。其登入資訊會單獨儲存，因此您的其他帳戶會保持登入狀態。"
 }

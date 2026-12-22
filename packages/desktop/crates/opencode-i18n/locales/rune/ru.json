@@ -400,5 +400,9 @@
   "rune.sections.addTo": "Добавить в раздел",
   "rune.sidebar.unsentDraft": "Неотправленный черновик",
   "rune.settings.appearance.row.screenReader.title": "Программа чтения с экрана",
-  "rune.settings.appearance.row.screenReader.description": "Объявлять статус чата и включать поддержку программ чтения с экрана или определять автоматически"
+  "rune.settings.appearance.row.screenReader.description": "Объявлять статус чата и включать поддержку программ чтения с экрана или определять автоматически",
+  "rune.claudeAccount.name.label": "Название аккаунта",
+  "rune.claudeAccount.name.placeholder": "Работа",
+  "rune.claudeAccount.name.description": "Назовите этот аккаунт Claude. Название отображается рядом с каждой его моделью.",
+  "rune.claudeAccount.description": "Выполните эту команду в терминале и войдите в этот аккаунт. Вход хранится отдельно, поэтому остальные аккаунты останутся активными."
 }

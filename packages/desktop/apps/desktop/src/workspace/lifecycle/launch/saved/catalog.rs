@@ -307,7 +307,7 @@ pub(crate) fn save(s: &App) {
         }
     };
     want(crate::pickers::PickerHost::selection(s).model);
-    pickers.fallback_model().into_iter().for_each(&mut want);
+    crate::pickers::PickerHost::picker_fallback_model(s).into_iter().for_each(&mut want);
     let connected = |provider: &str| catalog.provider_order.is_empty() || catalog.provider_order.iter().any(|p| p == provider);
     for key in &pickers.prefs.recent {
         let std_key = pickers.standard_key(key);

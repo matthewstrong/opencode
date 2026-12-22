@@ -29,6 +29,7 @@ fn list_section_inner(
     current: Option<&Preset>,
     max_h: f32,
     render_row: &dyn Fn(PresetRowData<'_>) -> El,
+    wire_fold: &dyn Fn(El, String) -> El,
 ) -> El {
     let (_, speed_rest) = speed_query(query);
     let highlight_q = if speed_rest.is_empty() {
@@ -95,8 +96,22 @@ fn list_section_inner(
         let mut slot = 0;
         for (index, section) in entry_list.iter().enumerate() {
             match section {
-                Entry::Section { heading, label, rows } => {
+                Entry::Section { heading, label, open, rows } => {
                     let h = heading_height(index);
+                    let title = match (heading, open) {
+                        (Heading::Account(id), Some(open)) => {
+                            let lit = crate::groups::folded_group(&pk.preset_menu.active) == Some(*id);
+                            wire_fold(crate::groups::header(p, id, label, HEADING, p.muted, *open, lit), (*id).to_owned())
+                        }
+                        _ => text(label.clone())
+                            .font(HEADING)
+                            .color(p.muted)
+                            .help_when_truncated(label)
+                            .help_above()
+                            .truncate_fade()
+                            .shrink()
+                            .min_w(0.0),
+                    };
                     // The section bounds push the pinned heading out as the next one arrives.
                     // Keep the scroll anchor on the section's unpinned origin when starring.
                     let mut group = col().key(heading_key(*heading)).role("group").label(label.clone()).w_full().child(
@@ -109,16 +124,7 @@ fn list_section_inner(
                             .px(8.0)
                             .pb(7.0)
                             .items_end()
-                            .child(
-                                text(label.clone())
-                                    .font(HEADING)
-                                    .color(p.muted)
-                                    .help_when_truncated(label)
-                                    .help_above()
-                                    .truncate_fade()
-                                    .shrink()
-                                    .min_w(0.0),
-                            ),
+                            .child(title),
                     );
                     y += h;
                     let mut skipped = None;
@@ -147,7 +153,7 @@ fn list_section_inner(
                             let offer = row_offer(pk, r.model, r.preset.speed.as_deref());
                             group = group.child(render_row(PresetRowData {
                                 r,
-                                provider: (!heading.names_provider()).then(|| super::provider_name(pk, r.model)),
+                                provider: Some(super::provider_name(pk, r.model)),
                                 number: (slot <= PRESET_SLOTS).then_some(slot),
                                 is_active,
                                 is_cur,
@@ -251,6 +257,13 @@ pub(super) fn list_section<S: PickerHost>(
                 data.number = None;
             }
             memo_preset_row::<S>(p, pk, data)
+        },
+        &|header, group| {
+            header.on_press(move |s: &mut S, tx: &mut Tx| {
+                tx.instant();
+                crate::presets::details::dismiss(s.pickers_mut());
+                s.pickers_mut().folds.toggle(&group);
+            })
         },
     );
     list.on_wheel(|s: &mut S, _, tx: &mut Tx| {

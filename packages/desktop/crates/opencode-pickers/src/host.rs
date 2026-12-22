@@ -44,6 +44,7 @@ mod ops {
         fn picker_running(&self) -> Option<Selection>;
         fn picker_fallback_model(&self) -> Option<ModelRef>;
         fn picker_changed(&mut self, scope: &str);
+        fn picker_model_picked(&mut self);
         fn commit_selection(&mut self, selected: Selection, kind: Kind);
         fn picker_uses_drawer(&self, kind: Kind) -> bool;
         fn picker_menu_scroll_key(&self) -> &'static str;
@@ -82,6 +83,7 @@ mod ops {
         fn picker_running(&self) -> Option<Selection> { <S as PickerHost>::picker_running(self) }
         fn picker_fallback_model(&self) -> Option<ModelRef> { <S as PickerHost>::picker_fallback_model(self) }
         fn picker_changed(&mut self, scope: &str) { <S as PickerHost>::picker_changed(self, scope); }
+        fn picker_model_picked(&mut self) { <S as PickerHost>::picker_model_picked(self); }
         fn commit_selection(&mut self, selected: Selection, kind: Kind) { <S as PickerHost>::commit_selection(self, selected, kind); }
         fn picker_uses_drawer(&self, kind: Kind) -> bool { <S as PickerHost>::picker_uses_drawer(self, kind) }
         fn picker_menu_scroll_key(&self) -> &'static str { <S as PickerHost>::picker_menu_scroll_key(self) }
@@ -119,12 +121,12 @@ fn picker_current_ops(s: &dyn ops::HostOps, kind: Kind) -> String {
 }
 
 /// Whether a model item is currently shown inside the narrow/mobile model picker drawer
-/// (which omits Favorites/Recent and hides models under collapsed providers while not searching).
+/// (which omits Favorites/Recent and hides models under folded groups while not searching).
 pub(super) fn drawer_item_visible(pk: &Pickers, item: &Item) -> bool {
     if item.group == crate::FAVORITES || item.group == crate::RECENT {
         return false;
     }
-    !pk.search.text.trim().is_empty() || !pk.collapsed_providers.contains(&item.group)
+    crate::groups::group_open(pk, &item.group)
 }
 
 #[inline(never)]
@@ -135,7 +137,15 @@ fn picker_active_ops(s: &dyn ops::HostOps) -> Option<String> {
         if s.picker_uses_drawer(Kind::Model) {
             pk.active.resolve(items.iter().filter(|i| drawer_item_visible(pk, i)).map(|i| i.key.as_str()))
         } else {
-            pk.active.resolve(items.iter().map(|i| i.key.as_str()))
+            // A group's header holds the highlight while its group is listed.
+            if let opencode_ui::popover::Highlight::Chosen { key, .. } = &pk.active
+                && let Some(group) = crate::groups::folded_group(key)
+                && crate::groups::foldable(pk, group)
+                && items.iter().any(|i| i.group == group)
+            {
+                return Some(key.clone());
+            }
+            pk.active.resolve(items.iter().filter(|i| crate::groups::group_open(pk, &i.group)).map(|i| i.key.as_str()))
         }
     } else {
         pk.menu.menu_active().filter(|k| items.iter().any(|i| i.key == *k)).map(str::to_owned)
@@ -211,6 +221,8 @@ pub trait PickerHost: Sized + 'static {
     /// The picks kept for `scope` changed: a host that keeps them across a relaunch writes
     /// them (`selection-machine.ts` `persist.write`).
     fn picker_changed(&mut self, _scope: &str) {}
+    /// A model or its speed was picked, not only an agent or an effort.
+    fn picker_model_picked(&mut self) {}
     /// Whether switching agents is enabled by host settings (`general.showCustomAgents`).
     fn picker_agent_enabled(&self) -> bool { true }
     /// Whether the toolbar shows the agent's picker (`packages/app/src/composer/model.ts`
@@ -504,6 +516,7 @@ pub trait PickerHost: Sized + 'static {
             Vec::new()
         };
         let use_presets = self.picker_model_presets();
+        let home = if opening_model { crate::groups::home_of(self.pickers(), &self.selection().model) } else { String::new() };
         let pk = self.pickers_mut();
         let was_filtered = pk.provider_filter.take().is_some();
         let eff = menu::step(&mut pk.menu, menu::Event::Open { kind, gesture, items: &item_keys });
@@ -513,7 +526,7 @@ pub trait PickerHost: Sized + 'static {
         *pk.search = TextEdit::new("");
         pk.search.focused = false;
         pk.staged.clear();
-        pk.collapsed_providers.clear();
+        pk.folds.start(home);
         pk.hover = hover::Hover::fresh();
         pk.header_menu.close();
         if pk.open() == Some(Kind::Model) {
@@ -539,6 +552,8 @@ pub trait PickerHost: Sized + 'static {
     /// `opencode#69823`), bypassing the unpaid free-model dialog and preset popover.
     fn open_model_picker_for_provider(&mut self, provider: &str, tx: &mut Tx) {
         self.picker_prepare_prefs();
+        let first = crate::presets::state::listed_models(self.pickers()).into_iter().filter(|m| m.provider() == provider).min_by(|a, b| cmp_provider_rank(a, b));
+        let home = crate::groups::provider_account(self.pickers(), first.map_or(provider, |m| m.account_id())).to_owned();
         let pk = self.pickers_mut();
         if pk.open().is_some() {
             let _ = menu::step(&mut pk.menu, menu::Event::Close(menu::CloseReason::Replaced));
@@ -552,7 +567,7 @@ pub trait PickerHost: Sized + 'static {
         *pk.search = TextEdit::new("");
         pk.search.focused = false;
         pk.staged.clear();
-        pk.collapsed_providers.clear();
+        pk.folds.start(home);
         pk.hover = hover::Hover::fresh();
         pk.header_menu.close();
         pk.active.clear();
@@ -576,8 +591,7 @@ pub trait PickerHost: Sized + 'static {
         let eff = {
             let st = &mut *pk.state;
             st.provider_filter = None;
-            st.collapsed_providers.clear();
-            st.collapsed_providers.shrink_to(0);
+            st.folds.clear();
             let was_model = matches!(st.menu, menu::State::Model);
             let mut eff = menu::step(&mut st.menu, menu::Event::Close(reason));
             if was_model && matches!(eff, menu::Effect::FocusComposer) && matches!(reason, menu::CloseReason::Escape | menu::CloseReason::Picked) && tx.system_screen_reader() {

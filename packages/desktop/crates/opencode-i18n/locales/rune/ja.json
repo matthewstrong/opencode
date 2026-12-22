@@ -400,5 +400,9 @@
   "rune.sections.addTo": "セクションに追加",
   "rune.sidebar.unsentDraft": "送信されていない下書き",
   "rune.settings.appearance.row.screenReader.title": "スクリーンリーダー",
-  "rune.settings.appearance.row.screenReader.description": "チャットの状態を読み上げてスクリーンリーダー対応を有効にするか、自動検出します"
+  "rune.settings.appearance.row.screenReader.description": "チャットの状態を読み上げてスクリーンリーダー対応を有効にするか、自動検出します",
+  "rune.claudeAccount.name.label": "アカウント名",
+  "rune.claudeAccount.name.placeholder": "仕事",
+  "rune.claudeAccount.name.description": "この Claude アカウントに名前を付けます。名前は各モデルの横に表示されます。",
+  "rune.claudeAccount.description": "ターミナルでこのコマンドを実行し、このアカウントでサインインしてください。ログイン情報は個別に保存されるため、他のアカウントはサインインしたままです。"
 }

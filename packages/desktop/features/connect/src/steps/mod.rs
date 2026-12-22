@@ -5,6 +5,7 @@
 
 pub(crate) mod accounts;
 mod auth;
+pub(crate) mod claude;
 mod form;
 pub mod models;
 
@@ -38,6 +39,7 @@ pub fn inputs_id(d: &Dialog) -> String {
     let step = match &p.step {
         Step::Models => "models".to_owned(),
         Step::Accounts { .. } => "accounts".to_owned(),
+        Step::ClaudeName { .. } => "claude-name".to_owned(),
         s => match s.connect() {
             Some(Conn::Form(_, f)) => format!("form:{}", f.key()),
             Some(c) => format!("{:?}:{}", conn::screen(c), conn::sel(c).map_or(0, |s| s.method)),
@@ -129,7 +131,7 @@ pub(crate) fn close_menu(host: &mut dyn ConnectHost, by_keys: bool, tx: &mut Tx)
     true
 }
 
-pub(super) fn provider_id(host: &dyn ConnectHost) -> String {
+pub(crate) fn provider_id(host: &dyn ConnectHost) -> String {
     host.connect()
         .dialog()
         .and_then(|o| o.dialog.provider.as_ref())
@@ -152,7 +154,8 @@ pub fn body<H: ConnectHost + 'static>(s: &H, p: &Pal, frame: Frame) -> El {
             #[cfg(target_arch = "wasm32")]
             { crate::accounts_split::view(s, p, can_add, identity.as_deref()) }
         }
-        Body::Claude { checking, can_check, timed_out } => claude(s, p, checking, can_check, timed_out),
+        Body::Claude { checking, can_check, trouble } => claude::check(s, p, checking, can_check, trouble),
+        Body::ClaudeName => claude::name(s, p),
         Body::NoModels { pending, refreshing } => no_models::<H>(p, pending, refreshing),
         Body::ConsoleSignIn { copied } => col().px(8.0).child(console_sign_in(s, p, copied)),
         Body::ConsoleStart { sign_in, api_key } => console_start::<H>(p, sign_in, api_key),
@@ -416,67 +419,4 @@ fn build_no_models_layout(p: &Pal, pending: bool, open_again: Option<El>, refres
                 .child(step_text(p, about.into())),
         )
         .child(actions)
-}
-
-#[inline(never)]
-fn claude_setup_info(s: &dyn ConnectHost, timed_out: bool) -> (Option<String>, bool, String) {
-    let problem = catalog::dialog_integration_of(s, dialog::CLAUDE)
-        .and_then(|i| i.accounts().first().and_then(|a| a.status.clone()));
-    let words = problem
-        .as_ref()
-        .map(|st| st.message.clone())
-        .or_else(|| timed_out.then(|| opencode_i18n::t!("provider.connect.claudeAgent.timeout").to_owned()));
-    let again = crate::accounts_of(s, dialog::CLAUDE).count > 0;
-    let url = problem.and_then(|st| st.url).unwrap_or_else(|| "https://code.claude.com/docs/en/setup".into());
-    (words, again, url)
-}
-
-#[inline(never)]
-fn build_claude_layout(p: &Pal, words: Option<String>, cmd_field: El, install: El, primary: El) -> El {
-    let mut e = col().key("claude-agent-setup").px(8.0).gap(20.0)
-        .child(step_text(p, opencode_i18n::t!("provider.connect.claudeAgent.description").into()));
-    if let Some(w) = words {
-        e = e.child(
-            row().gap(8.0)
-                .child(icon(&ic::CIRCLE_BAN_SIGN, 14.0).color(p.danger).mt(3.0))
-                .child(text(w).role("alert").font(BODY).color(p.text).wrap().grow(1.0).shrink()),
-        );
-    }
-    e.child(cmd_field).child(ui::step_actions().child(install).child(primary))
-}
-
-fn claude<H: ConnectHost + 'static>(s: &H, p: &Pal, checking: bool, can_check: bool, timed_out: bool) -> El {
-    let (words, again, url) = claude_setup_info(s, timed_out);
-    let cmd_field = auth::copy_field::<H>(
-        p, "claude-command", None, Some(opencode_i18n::t!("provider.connect.claudeAgent.signIn.command")), None, "claude auth login".into(),
-    );
-    let install = ui::button(opencode_i18n::t!("provider.connect.claudeAgent.install"), ButtonVariant::Ghost)
-        .on_press(move |s: &mut H, tx: &mut Tx| open_url(s, &url, tx))
-        .build(&kit(p));
-    let primary = if checking {
-        auth::wait_button(p, opencode_i18n::t!("provider.connect.claudeAgent.checking")).key("claude-checking")
-    } else {
-        let submit_label = if again {
-            opencode_i18n::t!("provider.connect.claudeAgent.checkAgain")
-        } else {
-            opencode_i18n::t!("provider.connect.claudeAgent.connect")
-        };
-        opencode_ui::widgets::not_allowed(
-            ui::button(submit_label, ButtonVariant::Submit)
-                .disabled(!can_check)
-                .on_press(|s: &mut H, tx: &mut Tx| trigger_claude_check(s, tx))
-                .build(&kit(p))
-                .key("connect-submit"),
-            !can_check,
-        )
-    };
-    build_claude_layout(p, words, cmd_field, install, primary)
-}
-
-fn trigger_claude_check(host: &mut dyn ConnectHost, tx: &mut Tx) {
-    tx.instant();
-    let replacing = catalog::dialog_integration_of(host, dialog::CLAUDE)
-        .map(|i| i.accounts().iter().map(|a| a.id.clone()).collect())
-        .unwrap_or_default();
-    crate::connect_event(host, Event::ClaudeCheck { replacing }, tx);
 }

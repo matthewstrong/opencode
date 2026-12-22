@@ -27,6 +27,8 @@ const VARIANTS: &[(&str, usize)] = &[
     ("Details", 9),
     ("Search, name before version", 10),
     ("Recent, free and paid", 11),
+    ("Two Claude accounts", 12),
+    ("Two Claude accounts, search", 13),
 ];
 
 fn efforts(names: &[&str]) -> Value {
@@ -129,15 +131,45 @@ fn preset(provider: &str, id: &str, variant: &str) -> Preset {
     Preset { provider_id: provider.into(), model_id: id.into(), variant: Some(variant.into()), speed: None }
 }
 
+/// A second Claude login beside the first, in the same provider: its models carry the account.
+fn two_accounts(models: &mut Value) {
+    let Some(list) = models.as_array_mut() else { return };
+    let mut work = Vec::new();
+    for m in list.iter_mut().filter(|m| m["providerID"] == "claude-agent") {
+        let mut added = m.clone();
+        added["id"] = json!(format!("@work/{}", m["id"].as_str().unwrap_or_default()));
+        if let Some(base) = m["speed"]["base"].as_str() {
+            added["speed"]["base"] = json!(format!("@work/{base}"));
+        }
+        added["experimental"]["account"] = json!({ "id": "work", "label": "Work" });
+        work.push(added);
+        m["experimental"]["account"] = json!({ "id": "original", "label": "Personal" });
+    }
+    list.extend(work);
+}
+
 fn seed(s: &mut App) {
     s.finish_stream();
-    let (models, providers) = catalog();
+    let (mut models, providers) = catalog();
+    let two = matches!(*s.fixture_run.variant, 12 | 13);
+    if two {
+        two_accounts(&mut models);
+    }
     let pk = &mut s.composer_ext.pickers;
     pk.load_live(&models, &json!([{ "id": "build" }]));
     pk.load_providers(&providers);
     pk.prefs = Default::default();
     pk.presets_store = Default::default();
     let variant = *s.fixture_run.variant;
+    if two {
+        // Favorites and recents on both accounts, with Work in use: only Work's show.
+        let favorites = vec![preset("claude-agent", "haiku", "high"), preset("claude-agent", "@work/opus", "high")];
+        pk.prefs.favorites = favorites.iter().map(Preset::key).collect();
+        pk.presets_store.save(favorites);
+        apply_preset(s, &preset("claude-agent", "@work/opus", "high"));
+        s.composer_ext.pickers.prefs.recent.extend(["claude-agent:sonnet", "claude-agent:@work/sonnet"].map(str::to_owned));
+        return;
+    }
     if variant == 11 {
         pk.prefs.set_variant("console-fireworks-ai:deepseek-v4.1-flash", "high");
         pk.prefs.set_variant("console-deepseek:deepseek-v4-flash", "high");
@@ -202,6 +234,7 @@ fn open(s: &mut App, _: &mut Play<App>) {
         // Gemini 2.5 Pro, the favorite that reads everything.
         9 => *s.composer_ext.pickers.preset_details = Card::Shown { row: "preset:3".into() },
         10 => search(s, "sol6"),
+        13 => search(s, "opus"),
         _ => {}
     }
 }

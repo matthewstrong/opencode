@@ -52,7 +52,7 @@ fn content_stamp(models: &[Model]) -> u64 {
     let mut h = DefaultHasher::new();
     models.len().hash(&mut h);
     for m in models {
-        (m.is_speed(), m.provider(), m.group.as_str(), &*m.name).hash(&mut h);
+        (m.is_speed(), m.account_id(), m.group.as_str(), &*m.name).hash(&mut h);
     }
     h.finish()
 }
@@ -78,7 +78,8 @@ pub(super) fn sorted_non_speed_order(models: &[Model]) -> Rc<[usize]> {
         .filter(|(_, m)| !m.is_speed())
         .map(|(idx, m)| {
             let key = match POPULAR.iter().position(|p| *p == m.provider()) {
-                Some(at) => (at, String::new()),
+                // Claude's accounts share a place, so each keeps its models together.
+                Some(at) => (at, m.account_id().to_owned()),
                 None => (POPULAR.len(), m.group.to_lowercase()),
             };
             (key, idx)

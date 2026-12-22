@@ -400,5 +400,9 @@
   "rune.sections.addTo": "Ajouter à une section",
   "rune.sidebar.unsentDraft": "Brouillon non envoyé",
   "rune.settings.appearance.row.screenReader.title": "Lecteur d’écran",
-  "rune.settings.appearance.row.screenReader.description": "Annoncer l’état du chat et activer la prise en charge du lecteur d’écran, ou détecter automatiquement"
+  "rune.settings.appearance.row.screenReader.description": "Annoncer l’état du chat et activer la prise en charge du lecteur d’écran, ou détecter automatiquement",
+  "rune.claudeAccount.name.label": "Nom du compte",
+  "rune.claudeAccount.name.placeholder": "Travail",
+  "rune.claudeAccount.name.description": "Donnez un nom à ce compte Claude. Il s'affiche à côté de chacun de ses modèles.",
+  "rune.claudeAccount.description": "Exécutez cette commande dans un terminal et connectez-vous avec ce compte. Sa connexion est conservée à part, vos autres comptes restent donc connectés."
 }

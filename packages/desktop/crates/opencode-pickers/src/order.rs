@@ -102,10 +102,10 @@ pub(super) fn speed_tier_of_id(id: &str) -> &'static str {
     ""
 }
 
-/// Whether two entries belong to the same provider, share a display name, and share a speed tier
+/// Whether two entries belong to the same provider and account, share a display name, and share a speed tier
 /// (so an alias and its version collapse, while a standard model and its speed variant stay apart).
 pub(super) fn same_name(a: &Model, b: &Model) -> bool {
-    a.provider() == b.provider() && a.name == b.name && speed_tier_of_id(a.id()) == speed_tier_of_id(b.id())
+    a.account_id() == b.account_id() && a.name == b.name && speed_tier_of_id(a.id()) == speed_tier_of_id(b.id())
 }
 
 /// The row to keep when a provider lists one model under two ids: the session's model, then a
@@ -126,7 +126,7 @@ pub(super) fn collapse_aliases<'a>(
     let mut kept: Vec<(i64, &'a Model)> = Vec::new();
     let mut at: FxHashMap<(&'a str, &'a str, &'static str), usize> = FxHashMap::default();
     for (score, m) in hits {
-        let name = (m.provider(), m.name.as_ref(), speed_tier_of_id(m.id()));
+        let name = (m.account_id(), m.name.as_ref(), speed_tier_of_id(m.id()));
         match at.entry(name) {
             Entry::Occupied(e) => {
                 let i = *e.get();

@@ -4,7 +4,7 @@ use opencode_ui::popover::{Nav, cycle, nav_tx};
 use rune::{Ime, Key, KeyEvent, Tx};
 
 use super::{PickerHost, ops};
-use crate::{ADD_PROJECT_KEY, Kind, hover, menu};
+use crate::{ADD_PROJECT_KEY, Kind, groups, hover, menu};
 
 #[inline]
 pub(super) fn picker_keys<S: PickerHost>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -112,6 +112,7 @@ fn picker_keys_ops(s: &mut dyn ops::HostOps, ev: &KeyEvent, tx: &mut Tx) -> bool
         let in_drawer = open == Kind::Model && s.picker_uses_drawer(Kind::Model);
         // The narrow/mobile drawer never renders the effort flyout.
         if open == Kind::Model && !in_drawer && flyout_key(s, ev, tx) { return true; }
+        if open == Kind::Model && !in_drawer && header_key(s, ev, tx) { return true; }
         let is_space = matches!(&ev.key, Key::Text(t) if t == " ") && ev.mods == Default::default();
         match nav_tx(ev, tx) {
             Some(Nav::Close) => s.close_picker_with(menu::CloseReason::Escape, tx),
@@ -123,24 +124,30 @@ fn picker_keys_ops(s: &mut dyn ops::HostOps, ev: &KeyEvent, tx: &mut Tx) -> bool
                 let items = s.picker_items();
                 if !items.is_empty() {
                     if open == Kind::Model {
-                        let visible: Vec<&str> = {
+                        let visible: Vec<String> = {
                             let pk = s.pickers();
-                            items
-                                .iter()
-                                .filter(|i| !in_drawer || super::drawer_item_visible(pk, i))
-                                .map(|i| i.key.as_str())
-                                .collect()
+                            if in_drawer {
+                                items.iter().filter(|i| super::drawer_item_visible(pk, i)).map(|i| i.key.clone()).collect()
+                            } else {
+                                groups::stops(pk, &items)
+                            }
                         };
                         if !visible.is_empty() {
                             let active = s.picker_active();
-                            let at = visible.iter().position(|k| Some(*k) == active.as_deref());
-                            let key = visible[cycle(visible.len(), at, step)].to_owned();
+                            let at = visible.iter().position(|k| Some(k) == active.as_ref());
+                            let key = visible[cycle(visible.len(), at, step)].clone();
+                            let header = groups::folded_group(&key).is_some();
                             if !in_drawer {
-                                s.flyout_event(hover::machine::Event::Highlight { id: &key, option: None }, tx);
+                                let event = if header {
+                                    hover::machine::Event::Keyboard { id: None }
+                                } else {
+                                    hover::machine::Event::Highlight { id: &key, option: None }
+                                };
+                                s.flyout_event(event, tx);
                             }
                             s.pickers_mut().hover.navigated = true;
                             let scroller = if in_drawer { "picker-drawer-scroll" } else { "picker-scroll" };
-                            tx.scroll_into_view_in(scroller, format!("option-{key}"));
+                            tx.scroll_into_view_in(scroller, if header { key.clone() } else { format!("option-{key}") });
                             s.pickers_mut().activate(key);
                         }
                     } else {
@@ -163,7 +170,7 @@ fn picker_keys_ops(s: &mut dyn ops::HostOps, ev: &KeyEvent, tx: &mut Tx) -> bool
                 s.apply_menu_effect(eff, tx);
             }
             None if opencode_ui::keymap::base::Bind::Favorite.matches_tx(ev, tx) && open == Kind::Model => {
-                if let Some(key) = s.picker_active() { s.toggle_favorite(&key, false); }
+                if let Some(key) = s.picker_active().filter(|k| groups::folded_group(k).is_none()) { s.toggle_favorite(&key, false); }
                 s.model_list_keyed();
             }
             // As in Desktop's list: ← → change the lit model's effort, or while searching edit
@@ -213,6 +220,26 @@ fn picker_keys_ops(s: &mut dyn ops::HostOps, ev: &KeyEvent, tx: &mut Tx) -> bool
         return true;
     }
     false
+}
+
+/// The keys on a lit group header: Enter turns it, and the arrows across fold and open it.
+#[inline(never)]
+fn header_key(s: &mut dyn ops::HostOps, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.mods != Default::default() || s.pickers().search.is_composing() { return false; }
+    let Some(active) = s.picker_active() else { return false };
+    let Some(group) = groups::folded_group(&active) else { return false };
+    let forward = if opencode_i18n::direction() == opencode_i18n::Direction::Rtl { Key::Left } else { Key::Right };
+    let open = groups::group_open(s.pickers(), group);
+    let turn = match &ev.key {
+        Key::Enter => true,
+        key @ (Key::Left | Key::Right) => open != (*key == forward),
+        _ => return false,
+    };
+    if turn {
+        s.pickers_mut().folds.toggle(group);
+        tx.instant();
+    }
+    true
 }
 
 #[inline(never)]

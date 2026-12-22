@@ -100,6 +100,33 @@ fn anthropic_and_claude(s: &mut App) {
     seed_catalogs(s, vec![integration("anthropic", "Anthropic", api_key_method()), integration("claude-agent", "Claude Agent", claude)], vec![]);
 }
 
+/// Claude Agent with two accounts in use, the second needing its sign-in back.
+fn two_claude_accounts(s: &mut App) {
+    use opencode_feature_connect::seed_catalogs;
+    use opencode_kit::integration::{Connection, ConnectionStatus, Integration};
+    let method = Method { kind: MethodKind::External, id: Some("claude-login".into()), label: Some("Claude Agent".into()), form: vec![] };
+    let login = |id: &str, label: &str, account: Option<&str>, status| Connection {
+        credential: true,
+        id: id.into(),
+        label: label.into(),
+        method: "claude-login".into(),
+        status,
+        identity: None,
+        account: account.map(str::to_owned),
+    };
+    let expired = ConnectionStatus { message: "Claude Code isn't signed in. Sign in again.".into(), url: None };
+    let connections = vec![login("cred-personal", "Personal", None, None), login("cred-work", "Work", Some("work"), Some(expired))];
+    seed_catalogs(s, vec![Integration { id: "claude-agent".into(), name: "Claude Agent".into(), methods: vec![method], connections, ..Default::default() }], vec![]);
+}
+
+fn claude_step(s: &mut App, event: Option<super::dialog::Event>) {
+    two_claude_accounts(s);
+    super::open_accounts(s, "claude-agent", false, &mut rune::Tx::default());
+    if let Some(event) = event {
+        super::connect_event(s, event, &mut rune::Tx::default());
+    }
+}
+
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("connect-list-grouped", |s| {
         anthropic_and_claude(s);
@@ -109,6 +136,14 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         anthropic_and_claude(s);
         super::open(s, Some("anthropic"), false, &mut rune::Tx::default());
     }),
+    ("connect-claude-accounts", |s| claude_step(s, None)),
+    ("connect-claude-name", |s| claude_step(s, Some(super::dialog::Event::AccountAdd))),
+    ("connect-claude-new", |s| {
+        claude_step(s, Some(super::dialog::Event::AccountAdd));
+        let named = super::dialog::Event::ClaudeNamed { account: "client".into(), name: "Client".into() };
+        super::connect_event(s, named, &mut rune::Tx::default());
+    }),
+    ("connect-claude-again", |s| claude_step(s, Some(super::dialog::Event::ClaudeOpened { account: Some("work".into()) }))),
     ("connect-models", single_models),
     ("connect-models-multi", multi_models),
     ("connect-models-long", long_models),
@@ -143,7 +178,7 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         let method = oauth("device", "Sign in with OpenCode");
         let signin = Signin::Key(method.clone());
         super::preview_step(s, "opencode", connect(State::Refreshing(sel(method), signin)));
-        let credential = Connection { credential: true, id: "cred-personal".into(), label: "Personal".into(), method: "oauth".into(), status: None, identity: None };
+        let credential = Connection { credential: true, id: "cred-personal".into(), label: "Personal".into(), method: "oauth".into(), status: None, identity: None, account: None };
         let read = CatalogRead {
             integrations: Some(vec![Integration { id: "opencode".into(), name: "OpenCode".into(), connections: vec![credential], ..Default::default() }]),
             providers: Some(serde_json::json!([{ "id": "opencode", "name": "Personal / OpenCode", "integrationID": "opencode" }])),
